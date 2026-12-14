@@ -1,62 +1,28 @@
+<p align="center">
+  <img src="docs/hero.svg" alt="GitHub Repository Organizer: it loads every public repository of a GitHub user through the GitHub API and sorts them into language folders (Android and Kotlin 23, Web 30, Python 9, README only 11); opening Python and then Jarvis-gemini-api-py shows its file tree like VS Code; a Ctrl+K search for tele finds Telegram.com and Telegram_Drive" width="100%">
+</p>
+
 <div align="center">
-
-<img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=220&section=header&text=GitHub%20Repository%20Organizer&fontSize=50&fontColor=fff&animation=twinkling&fontAlignY=38&desc=Interactive%20File-Manager%20UI%20and%20Tree%20Explorer%20for%20GitHub%20Repos&descAlignY=62&descColor=fff" />
-
-<br/>
-
-[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&size=22&pause=1000&color=6CF7FF&center=true&vCenter=true&width=650&lines=📁+Language-Based+Folder+Categorization;🌳+VS+Code+Style+Recursive+File+Tree;⚡+Instant+Multi-Field+Search+and+Filtering;🔑+GitHub+PAT+Support+for+Private+Repos;📊+Dynamic+Stats%2C+Public%2FPrivate+Metrics;🎨+Modern+Glassmorphic+Dark+UI)](https://git.io/typing-svg)
-
-<br/>
 
 [![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/HTML)
 [![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/CSS)
 [![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
-[![GitHub API](https://img.shields.io/badge/GitHub_API-v3-181717?style=for-the-badge&logo=github&logoColor=white)](https://docs.github.com/en/rest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/atanucsejgec/GitHub_Repository_Organizer?style=for-the-badge&color=yellow)](https://github.com/atanucsejgec/GitHub_Repository_Organizer/stargazers)
-[![Issues](https://img.shields.io/github/issues/atanucsejgec/GitHub_Repository_Organizer?style=for-the-badge&color=red)](https://github.com/atanucsejgec/GitHub_Repository_Organizer/issues)
-[![Last Commit](https://img.shields.io/github/last-commit/atanucsejgec/GitHub_Repository_Organizer?style=for-the-badge&color=green)](https://github.com/atanucsejgec/GitHub_Repository_Organizer/commits)
-[![Website Link](https://img.shields.io/badge/🌐_Website_Link-Visit_Website-6CF7FF?style=for-the-badge)](https://atanucsejgec.github.io/GitHub_Repository_Organizer/)
+[![GitHub API](https://img.shields.io/badge/GitHub_REST_API-v3-181717?style=for-the-badge&logo=github&logoColor=white)](https://docs.github.com/en/rest)
+[![No build](https://img.shields.io/badge/Build_step-none-3FB950?style=for-the-badge)](https://atanu.tech/GitHub_Repository_Organizer/)
 
-<br/>
+**GitHub Repository Organizer: see any GitHub user's repositories as language folders, browse each repo's file tree like VS Code, and search them all in one place, right in your browser**
 
-> 📂 **GitHub Repository Organizer** is a sleek, browser-based web application that organizes and categorizes GitHub repositories by primary programming language and project type — complete with IDE-style file trees, instant search, PAT authentication for private repos, and dynamic repository analytics with zero build tool dependencies.
+<a href="https://atanu.tech/GitHub_Repository_Organizer/"><img src="docs/website.svg" alt="Visit the GitHub Repository Organizer website" width="266"></a>
 
-<br/>
-
-[🌐 Website Link](https://atanucsejgec.github.io/GitHub_Repository_Organizer/) • [⚙️ Getting Started](#️-getting-started) • [✨ Features](#-features) • [🎯 Why Repository Organizer?](#-why-repository-organizer) • [📁 Structure](#-project-structure) • [🤝 Contribute](#-contributing)
+[🌐 Visit Website](https://atanu.tech/GitHub_Repository_Organizer/) • [🐛 Report Bug](https://github.com/atanucsejgec/GitHub_Repository_Organizer/issues/new) • [💡 Request Feature](https://github.com/atanucsejgec/GitHub_Repository_Organizer/issues/new)
 
 </div>
 
 ---
 
-## 📖 Table of Contents
+## 🎯 Why Repository Organizer?
 
-- [📌 About](#-about)
-- [🎯 Why Repository Organizer?](#-why-repository-organizer)
-- [📸 Screenshots](#-screenshots)
-- [✨ Features](#-features)
-- [🛠️ Tech Stack](#️-tech-stack)
-- [🏗️ Architecture](#️-architecture)
-- [⚙️ Getting Started](#️-getting-started)
-- [📁 Project Structure](#-project-structure)
-- [🗺️ Roadmap](#️-roadmap)
-- [🤝 Contributing](#-contributing)
-- [👥 Contributors](#-contributors)
-- [📄 License](#-license)
-- [📬 Contact](#-contact)
-
----
-
-## 📌 About
-
-**GitHub Repository Organizer** transforms the standard list of GitHub repositories into an interactive, file-manager style workspace. It dynamically fetches repositories for any target GitHub user via the GitHub REST API and organizes them into language-based folder structures (Python, Kotlin, Web, C++, TypeScript, Rust, Go, etc.).
-
-Users can explore individual project file trees directly inside the browser using an IDE-inspired explorer, perform live multi-field searches, access live deployment links, and manage GitHub Personal Access Tokens (PAT) for private repo access and expanded rate limits — **100% inside your browser with zero backend server dependencies**.
-
----
-
-### 🎯 Why Repository Organizer?
+GitHub shows your repositories as one long list. This app turns it into a file manager: it fetches the repos with the GitHub REST API and groups them into folders by language (Android & Kotlin, Web, Python, C++, TypeScript, Rust, Go…). It runs **100% in your browser**, with no backend.
 
 <table>
   <tr>
@@ -103,27 +69,17 @@ Users can explore individual project file trees directly inside the browser usin
 
 ---
 
-## 📸 Screenshots
-
-> 💡 A modern file manager UI designed for browsing repositories with speed and clarity.
-
-<div align="center">
-
-  ### 📁 Category Folders & Quick Access Tree
-  <br>
-  <img alt="Folders Grid View" src="https://via.placeholder.com/900x450/0d1117/58a6ff?text=Language+Category+Folders+%26+Quick+Access+Explorer" width="90%" />
-
-  <br><br>
-
-  ### 🌳 Repository Recursive File Explorer
-  <br>
-  <img alt="Repository Tree View" src="https://via.placeholder.com/900x450/0d1117/58a6ff?text=VS+Code+Style+Recursive+File+Tree+View" width="90%" />
-
-</div>
-
----
-
 ## ✨ Features
+
+### 🔎 Any profile
+
+<p align="center"><img src="docs/switch.svg" alt="Paste https://github.com/torvalds into the Ctrl+K search: the app takes the username torvalds, puts ?user=torvalds in the page URL so the link can be shared, and loads that user's repositories into folders" width="100%"></p>
+
+### 🔑 Private repos with a token
+
+<p align="center"><img src="docs/token.svg" alt="Without a token the app shows public repositories through /users/user/repos; with a personal access token saved in Settings it calls /user/repos with an Authorization Bearer header, so private repositories appear; the token stays in this browser's localStorage" width="100%"></p>
+
+### 🧰 Everything else
 
 <table>
   <tr>
@@ -162,15 +118,40 @@ Users can explore individual project file trees directly inside the browser usin
 
 ---
 
-## 🛠️ Tech Stack
+## ⚙️ Setup
+
+Nothing to install: open the [website](https://atanu.tech/GitHub_Repository_Organizer/). To run your own copy:
+
+```bash
+git clone https://github.com/atanucsejgec/GitHub_Repository_Organizer.git
+cd GitHub_Repository_Organizer
+```
+
+Optional: a GitHub [personal access token](https://github.com/settings/tokens) (classic, `repo` scope) to see your private repos and get a higher API rate limit.
+
+---
+
+## 🛠️ Build / Run
+
+There is no build step and no `npm install`. Open `index.html` in a browser, or serve the folder:
+
+```bash
+python -m http.server 8000   # then open http://localhost:8000
+# or
+npx serve .
+```
+
+To show someone else's repos by default, change `DEFAULT_USER` at the top of `app.js`, or open the page with `?user=<name>`.
+
+---
+
+## 🏗️ Tech Stack
 
 <div align="center">
 
 [![My Skills](https://skillicons.dev/icons?i=html,css,js,github,git&theme=dark)](https://skillicons.dev)
 
 </div>
-
-<br/>
 
 | Category | Technology |
 |---|---|
@@ -182,9 +163,9 @@ Users can explore individual project file trees directly inside the browser usin
 
 ---
 
-## 🏗️ Architecture
+## 🗺️ Architecture
 
-GitHub Repository Organizer runs completely on the client side without intermediate servers or complex backend build steps.
+Everything runs on the client: no server in between, no build step.
 
 ### 📐 Application Flow
 
@@ -256,79 +237,30 @@ sequenceDiagram
 
 ---
 
-## ⚙️ Getting Started
-
-### Prerequisites
-
-- ✅ Any modern web browser (Chrome, Firefox, Edge, Safari)
-- ✅ Git installed on your system (optional for cloning)
-- 💡 (Optional) GitHub Personal Access Token for private repo access & higher API rate limit
-
-### Quick Start
-
-**1. Clone the repository**
-
-```bash
-git clone https://github.com/atanucsejgec/GitHub_Repository_Organizer.git
-cd GitHub_Repository_Organizer
-```
-
-**2. Open locally**
-
-Because this project is built using standard HTML, CSS, and JS, **no `npm install` or build step is needed!**
-
-Simply open `index.html` directly in your browser, or serve it using any simple static web server:
-
-```bash
-# Using Python
-python -m http.server 8000
-
-# Using Node npx serve
-npx serve .
-```
-
-**3. Open in Browser**
-
-Navigate to `http://localhost:8000` (or double click `index.html`).
-
----
-
 ## 📁 Project Structure
 
-```
+```text
 GitHub_Repository_Organizer/
-│
-├── 📄 index.html              # Main SPA HTML structure (header, stats, modal, container)
-├── 📄 app.js                  # Application engine (API calls, router, categories, tree view)
-├── 📄 style.css               # Design system (variables, glassmorphism, responsive grid)
-└── 📄 README.md               # Application documentation
+├── index.html    # the page: header, stats, search modal, token modal
+├── app.js        # GitHub API calls, hash router, categories, file tree
+├── style.css     # dark theme, folder grid, explorer
+└── docs/         # README pictures (animated SVG)
 ```
 
 ---
 
-## 2. Roadmap
+## 🚀 How to Use
 
-```mermaid
-graph LR
-    subgraph DONE["✅ Completed"]
-        A[Zero-Dependency SPA Architecture]
-        B[Language-Based Folder Categorization]
-        C[VS Code Style Recursive File Explorer]
-        D[GitHub PAT Auth & Rate Limit Booster]
-        E[Hash Router & Dynamic Breadcrumbs]
-        F[Live Search & Contextual Filtering]
-        G[Responsive Glassmorphic Dark UI]
-    end
+1. Open the [website](https://atanu.tech/GitHub_Repository_Organizer/): it starts with `atanucsejgec`'s repos
+2. Click a language folder, then a repository, to see its file tree
+3. Press `Ctrl+K` and type to search repos, or paste a username / profile URL (e.g. `https://github.com/torvalds`) to switch users
+4. Use the quick-switch chips (`@torvalds`, `@gaearon`…) in the search box
+5. Click ⚙ to add a GitHub token for private repos; click ⟳ to reload
+6. Share the page link: it keeps `?user=<name>`
 
-    subgraph PLAN["📋 Planned"]
-        H[In-App Code & Markdown Viewer Modal]
-        I[Multi-User Profile Lookup Bar]
-        J[IndexedDB Cache for Offline Browsing]
-        K[Export Repository List as JSON/Markdown]
-    end
+---
 
-    DONE --> PLAN
-```
+## 📌 Roadmap
 
 | Status | Feature |
 |---|---|
@@ -339,49 +271,50 @@ graph LR
 | ✅ Done | Client-side Hash Router (`#/`, `#/category/:id`, `#/repo/:name`) with breadcrumbs |
 | ✅ Done | Header stats bar displaying total repos, public/private counts, and star totals |
 | ✅ Done | Instant search bar filtering repos, descriptions, and file nodes |
+| ✅ Done | Open any GitHub user by username or profile URL, shareable `?user=` link |
 | 📋 Planned | Syntax-highlighted code & Markdown file preview modal |
-| 📋 Planned | Profile search input to explore any public GitHub user's repositories |
 | 📋 Planned | IndexedDB caching engine for offline tree browsing |
 | 📋 Planned | One-click export of repository portfolio as Markdown / JSON |
 
 ---
 
+## ❓ FAQ
+
+**Q: I see "Invalid token or rate limited".**
+GitHub allows 60 anonymous API requests an hour. Wait, or add a token in ⚙ Settings (5,000 an hour).
+
+**Q: Is my token safe?**
+It is saved only in your browser's `localStorage` (`github_pat`) and sent only to `api.github.com`. Delete it any time with **Delete Token**.
+
+**Q: Why do private repos show only on my own profile?**
+`/user/repos` lists the token owner's repositories. For other users the app uses the public `/users/<name>/repos`.
+
+**Q: A repo is in "README Only / Empty". Why?**
+GitHub found no main language in it (for example, only a README).
+
+---
+
 ## 🤝 Contributing
 
-Contributions, bug reports, and feature suggestions are always welcome! 🚀
+Contributions, bug reports and ideas are welcome! Fork the repo, create a branch (`git checkout -b feature/AmazingFeature`), commit, push and open a Pull Request.
 
-```mermaid
-gitGraph
-   commit id: "Initial Commit"
-   branch feature/NewFeature
-   checkout feature/NewFeature
-   commit id: "Add feature"
-   commit id: "Test in browser"
-   checkout main
-   merge feature/NewFeature id: "Merge PR"
-   commit id: "Release v1.0.0"
-```
+- Keep it **Vanilla JavaScript**: no frameworks, no build step.
+- Use the CSS variables in `style.css`.
+- Use conventional commits (`feat:`, `fix:`, `docs:`, `style:`).
 
-1. **Fork** the repository
-2. **Create** your feature branch:
-   ```bash
-   git checkout -b feature/AmazingFeature
-   ```
-3. **Commit** your changes:
-   ```bash
-   git commit -m 'feat: Add some AmazingFeature'
-   ```
-4. **Push** to the branch:
-   ```bash
-   git push origin feature/AmazingFeature
-   ```
-5. **Open** a Pull Request 🎉
+---
 
-### 📋 Guidelines
+## 👨‍💻 Developer
 
-- Keep code clean and modular in **Vanilla JavaScript (ES6)** — avoid introducing heavy frameworks unless necessary.
-- Ensure all styling aligns with the custom dark CSS variables defined in `style.css`.
-- Follow conventional commit messages (`feat:`, `fix:`, `docs:`, `style:`).
+<div align="center">
+
+**Atanu Biswas**
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/atanucsejgec)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/atanu-biswas-58aa0b28b/)
+[![Instagram](https://img.shields.io/badge/Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/atanubiswas7450/)
+
+</div>
 
 ---
 
@@ -391,49 +324,25 @@ gitGraph
 
 [![Contributors](https://contrib.rocks/image?repo=atanucsejgec/GitHub_Repository_Organizer)](https://github.com/atanucsejgec/GitHub_Repository_Organizer/graphs/contributors)
 
-*Made with [contrib.rocks](https://contrib.rocks)*
-
 </div>
 
 ---
 
-## 📄 License
+## 🙏 Acknowledgements
 
-Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for more information.
-
-```text
-MIT License
-
-Copyright (c) 2026 Atanu Biswas
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction...
-```
-
----
-
-## 📬 Contact
-
-<div align="center">
-
-**Atanu Biswas**
-
-[![GitHub](https://img.shields.io/badge/GitHub-atanucsejgec-181717?style=for-the-badge&logo=github)](https://github.com/atanucsejgec)
-[![Project](https://img.shields.io/badge/Project-GitHub_Repository_Organizer-6CF7FF?style=for-the-badge&logo=github)](https://github.com/atanucsejgec/GitHub_Repository_Organizer)
-
-📌 **Repository Link:** [https://github.com/atanucsejgec/GitHub_Repository_Organizer](https://github.com/atanucsejgec/GitHub_Repository_Organizer)
-
-🌐 **Live Website:** [https://atanucsejgec.github.io/GitHub_Repository_Organizer/](https://atanucsejgec.github.io/GitHub_Repository_Organizer/)
-
-</div>
+* [GitHub REST API](https://docs.github.com/en/rest)
+* [skillicons.dev](https://skillicons.dev), [capsule-render](https://github.com/kyechan99/capsule-render), [contrib.rocks](https://contrib.rocks)
 
 ---
 
 <div align="center">
 
-### ⭐ If GitHub Repository Organizer helps you, please consider giving it a star! ⭐
+⭐ If GitHub Repository Organizer helps you, please star the repository! ⭐
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=120&section=footer"/>
+[🌐 Visit Website](https://atanu.tech/GitHub_Repository_Organizer/) • [🐛 Report Bug](https://github.com/atanucsejgec/GitHub_Repository_Organizer/issues/new)
 
 </div>
+
+<p align="center">
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:A97BFF,100:58A6FF&height=120&section=footer&animation=fadeIn" width="100%"/>
+</p>
