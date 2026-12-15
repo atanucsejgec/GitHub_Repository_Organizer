@@ -9,6 +9,7 @@
 [![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![GitHub API](https://img.shields.io/badge/GitHub_REST_API-v3-181717?style=for-the-badge&logo=github&logoColor=white)](https://docs.github.com/en/rest)
 [![No build](https://img.shields.io/badge/Build_step-none-3FB950?style=for-the-badge)](https://atanu.tech/GitHub_Repository_Organizer/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 
 **GitHub Repository Organizer: see any GitHub user's repositories as language folders, browse each repo's file tree like VS Code, and search them all in one place, right in your browser**
 
@@ -325,6 +326,12 @@ Contributions, bug reports and ideas are welcome! Fork the repo, create a branch
 [![Contributors](https://contrib.rocks/image?repo=atanucsejgec/GitHub_Repository_Organizer)](https://github.com/atanucsejgec/GitHub_Repository_Organizer/graphs/contributors)
 
 </div>
+
+---
+
+## 📄 License
+
+Released under the [MIT License](LICENSE).
 
 ---
 
