@@ -1,1296 +1,1046 @@
-// ===== User & Configuration =====
+// The page: loads repositories from GitHub, draws the pages, and runs search and settings.
+// Everything that can be decided without a page is in core.js.
+//
+// Names, descriptions and file names come from strangers. They only ever go into the page as text, through h().
+'use strict';
+
 const DEFAULT_USER = 'atanucsejgec';
+const SUGGESTED_USERS = [DEFAULT_USER, 'cathrynlavery', 'torvalds', 'gaearon'];
+const TOKEN_KEY = 'github_pat';
 
-function extractUsername(input) {
-  if (!input) return '';
-  let clean = input.trim();
-  clean = clean.replace(/^@/, '');
+const SMALL_TREE = 400;     // up to this many files and folders, every folder starts open
+const MOST_ROWS = 2000;     // "Expand all" stops here, because more rows make the browser slow
+const ROWS_AT_ONCE = 1000;  // a single folder with more entries than this shows them in steps
+const MOST_RESULTS = 50;
 
-  try {
-    if (clean.includes('github.com')) {
-      const url = new URL(clean.startsWith('http') ? clean : `https://${clean}`);
-      const parts = url.pathname.split('/').filter(p => p.length > 0 && p !== 'repositories' && p !== 'tab' && p !== 'stars');
-      if (parts.length > 0) return parts[0];
-    }
-  } catch (e) { }
+// ===== Building blocks =====
+const $ = selector => document.querySelector(selector);
 
-  clean = clean.replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/[\/\?#].*$/, '').trim();
-  return clean;
-}
-
-function getInitialUsername() {
-  const params = new URLSearchParams(window.location.search);
-  const queryUser = params.get('user') || params.get('profile');
-  if (queryUser) {
-    const extracted = extractUsername(queryUser);
-    if (extracted) return extracted;
+// Makes an element. Children are text, elements, lists of them, or nothing.
+function h(tag, attributes, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
+    else if (name === 'style') Object.entries(value).forEach(([key, v]) => element.style.setProperty(key, v));
+    else element.setAttribute(name, value === true ? '' : value);
   }
-
-  // Clear any stored user to guarantee default profile is always 'atanucsejgec' on page reopen/refresh
-  localStorage.removeItem('github_organizer_user');
-
-  return DEFAULT_USER;
+  for (const child of children.flat(Infinity)) if (child || child === 0) element.append(child);
+  return element;
 }
 
-let currentUsername = getInitialUsername();
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
 
-// ===== Category Definitions =====
-const CATEGORIES = {
-  'Android & Kotlin': { icon: '📱', cssClass: 'cat-kotlin', languages: ['Kotlin', 'Java'] },
-  Web: { icon: '🌐', cssClass: 'cat-web', languages: ['HTML', 'CSS', 'JavaScript', 'Vue', 'Svelte', 'PHP'] },
-  Python: { icon: '🐍', cssClass: 'cat-python', languages: ['Python'] },
-  TypeScript: { icon: '🔷', cssClass: 'cat-typescript', languages: ['TypeScript'] },
-  'C++': { icon: '⚙️', cssClass: 'cat-cpp', languages: ['C++'] },
-  C: { icon: '🔧', cssClass: 'cat-c', languages: ['C'] },
-  'C#': { icon: '🟩', cssClass: 'cat-csharp', languages: ['C#'] },
-  Go: { icon: '🐹', cssClass: 'cat-go', languages: ['Go'] },
-  Rust: { icon: '🦀', cssClass: 'cat-rust', languages: ['Rust'] },
-  Ruby: { icon: '💎', cssClass: 'cat-ruby', languages: ['Ruby'] },
-  Swift: { icon: '🍎', cssClass: 'cat-swift', languages: ['Swift'] },
-  Dart: { icon: '🎯', cssClass: 'cat-dart', languages: ['Dart'] },
-  Shell: { icon: '🖥️', cssClass: 'cat-shell', languages: ['Shell', 'PowerShell', 'Batchfile'] },
-  'README Only / Empty': { icon: '📄', cssClass: 'cat-readme', languages: [] },
-  'Other Projects': { icon: '📦', cssClass: 'cat-other', languages: [] },
-};
+const newTab = { target: '_blank', rel: 'noopener noreferrer' };
+const button = (label, onclick, look = '') => h('button', { class: `button ${look}`, type: 'button', onclick }, label);
+// Lets a long name wrap after _ - and . instead of in the middle of a word
+const wrapping = name => name.split(/(?<=[_.-])(?=.)/).flatMap((part, i) => i ? [h('wbr'), part] : part);
+const repositories = n => Core.count(n, 'repository', 'repositories');
+const longDate = date => new Date(date).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' });
 
-// ===== State =====
-let allRepos = [];
-let categorizedRepos = {};
-let treeCache = {};
-let isLoaded = false;
+let toastTimer;
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('#toast').textContent = message;
+  $('#toast').classList.add('on');
+  toastTimer = setTimeout(() => $('#toast').classList.remove('on'), Math.max(4000, message.length * 70)); // time to read it
+}
 
-// ===== Helpers =====
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => document.querySelectorAll(sel);
+// Tells people who use a screen reader what changed on the page
+const say = message => { $('#said').textContent = message; };
 
-// ===== SVG Icons =====
-const icons = {
-  search: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 1 1-1.06 1.06l-3.04-3.04ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/></svg>`,
-  chevron: `<svg class="tree-chevron" viewBox="0 0 16 16" fill="currentColor"><path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"/></svg>`,
-  repo: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7.75.75 0 1 1-1.072 1.05A2.495 2.495 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.486 2.486 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.249.249 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"/></svg>`,
-  folder: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M.75 0h4a.75.75 0 0 1 .596.297L7.003 3H13.5a.75.75 0 0 1 .75.75v8.5a.75.75 0 0 1-.75.75h-13a.75.75 0 0 1-.75-.75V.75A.75.75 0 0 1 .75 0ZM1.5 1.5v10h12v-7H6.747a.75.75 0 0 1-.596-.297L4.497 1.5Z"/></svg>`,
-  file: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"/></svg>`,
-  star: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>`,
-  fork: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0ZM5 3.25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm6.75.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-3 8.75a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z"/></svg>`,
-  external: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5H4.56l6.22 6.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L3.5 4.56v2.69a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 2.75 3h1ZM7.5 8.75a.75.75 0 0 1 .75-.75h4A1.75 1.75 0 0 1 14 9.75v3.5A1.75 1.75 0 0 1 12.25 15h-3.5A1.75 1.75 0 0 1 7 13.25v-4A.75.75 0 0 1 7.5 8.75Zm.75.75v3.75c0 .138.112.25.25.25h3.5a.25.25 0 0 0 .25-.25v-3.5a.25.25 0 0 0-.25-.25h-4v.25-.25Z"/></svg>`,
-  arrowLeft: `<svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M7.78 12.53a.75.75 0 0 1-1.06 0L2.47 8.28a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L4.81 7h7.44a.75.75 0 0 1 0 1.5H4.81l2.97 2.97a.75.75 0 0 1 0 1.06Z"/></svg>`,
-  arrowRight: `→`,
-};
-
-// ===== PAT Management =====
+// ===== Token =====
+// It stays with the tab, unless the visitor wants it remembered. Every page at the same web address can read what is
+// remembered, for example all GitHub Pages sites of one user.
 function getToken() {
-  return localStorage.getItem('github_pat') || '';
+  try { return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
 }
 
-function setToken(token) {
-  if (token) {
-    localStorage.setItem('github_pat', token.trim());
-  } else {
-    localStorage.removeItem('github_pat');
-  }
+function isRemembered() {
+  try { return Boolean(localStorage.getItem(TOKEN_KEY)); } catch { return false; }
 }
 
-function getHeaders() {
-  const headers = { 'Accept': 'application/vnd.github.v3+json' };
-  const token = getToken();
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
-
-// ===== API Calls =====
-async function fetchAllRepos() {
-  let page = 1;
-  let repos = [];
-  const perPage = 100;
-  const token = getToken();
-
-  // Use /user/repos when authenticated and looking at default user
-  // Use /users/{username}/repos for any target user
-  const baseUrl = (token && currentUsername.toLowerCase() === DEFAULT_USER.toLowerCase())
-    ? 'https://api.github.com/user/repos'
-    : `https://api.github.com/users/${encodeURIComponent(currentUsername)}/repos`;
-
-  while (true) {
-    const url = `${baseUrl}?per_page=${perPage}&page=${page}&sort=updated`;
-    const res = await fetch(url, { headers: getHeaders() });
-
-    if (!res.ok) {
-      if (res.status === 404) {
-        throw new Error(`GitHub user "${currentUsername}" not found. Please check the profile URL or username.`);
-      }
-      if (res.status === 401 || res.status === 403) {
-        throw new Error(`GitHub API error ${res.status}: Invalid token or rate limited`);
-      }
-      throw new Error(`GitHub API error: ${res.status}`);
-    }
-
-    const data = await res.json();
-    if (data.length === 0) break;
-    repos = repos.concat(data);
-
-    if (data.length < perPage) break;
-    page++;
-  }
-
-  return repos;
-}
-
-// Only called on Page 3 when user clicks a repo — saves rate limits
-async function fetchRepoTree(repoName) {
-  if (treeCache[repoName]) return treeCache[repoName];
-
-  const repo = allRepos.find(r => r.name === repoName);
-  const defaultBranch = repo && repo.default_branch ? repo.default_branch : 'main';
-  
-  const branchesToTry = [defaultBranch];
-  if (defaultBranch !== 'main') branchesToTry.push('main');
-  if (defaultBranch !== 'master') branchesToTry.push('master');
-
-  for (const branch of branchesToTry) {
-    const url = `https://api.github.com/repos/${encodeURIComponent(currentUsername)}/${encodeURIComponent(repoName)}/git/trees/${branch}?recursive=1`;
-    const res = await fetch(url, { headers: getHeaders() });
-    if (res.ok) {
-      const data = await res.json();
-      treeCache[repoName] = data;
-      return data;
-    }
-  }
-
-  throw new Error('Could not fetch repository tree. Branch may not exist.');
-}
-
-// ===== Categorization =====
-function categorizeRepos(repos) {
-  const cats = {};
-  Object.keys(CATEGORIES).forEach(cat => { cats[cat] = []; });
-
-  repos.forEach(repo => {
-    const lang = repo.language;
-
-    if (!lang) {
-      cats['README Only / Empty'].push(repo);
-      return;
-    }
-
-    let placed = false;
-    for (const [catName, catDef] of Object.entries(CATEGORIES)) {
-      if (catDef.languages.includes(lang)) {
-        cats[catName].push(repo);
-        placed = true;
-        break;
-      }
-    }
-
-    if (!placed) {
-      cats['Other Projects'].push(repo);
-    }
-  });
-
-  // Remove empty categories
-  Object.keys(cats).forEach(key => {
-    if (cats[key].length === 0) delete cats[key];
-  });
-
-  return cats;
-}
-
-// ===== Language Colors =====
-function getLanguageColor(lang) {
-  const colors = {
-    Python: '#3572A5', Kotlin: '#A97BFF', Java: '#B07219',
-    JavaScript: '#F1E05A', TypeScript: '#3178C6', HTML: '#E34C26',
-    CSS: '#563D7C', 'C++': '#6295CB', C: '#555555',
-    'C#': '#178600', Go: '#00ADD8', Rust: '#DEA584',
-    Ruby: '#CC342D', Swift: '#F05138', Dart: '#00B4AB',
-    Shell: '#89E051', PHP: '#4F5D95', R: '#198CE7',
-    Vue: '#41B883', Svelte: '#FF3E00',
-  };
-  return colors[lang] || '#8b949e';
-}
-
-// ===== File Extension to Icon/Color =====
-function getFileIcon(filename) {
-  const ext = filename.split('.').pop().toLowerCase();
-  const map = {
-    py: { color: '#3572A5', label: 'PY' }, kt: { color: '#A97BFF', label: 'KT' },
-    kts: { color: '#A97BFF', label: 'KT' }, java: { color: '#B07219', label: 'JV' },
-    js: { color: '#F1E05A', label: 'JS' }, jsx: { color: '#F1E05A', label: 'JX' },
-    ts: { color: '#3178C6', label: 'TS' }, tsx: { color: '#3178C6', label: 'TX' },
-    html: { color: '#E34C26', label: '🌐' }, css: { color: '#563D7C', label: '🎨' },
-    scss: { color: '#C6538C', label: 'SC' }, cpp: { color: '#6295CB', label: 'C+' },
-    c: { color: '#555', label: ' C' }, h: { color: '#555', label: ' H' },
-    cs: { color: '#178600', label: 'C#' }, go: { color: '#00ADD8', label: 'GO' },
-    rs: { color: '#DEA584', label: 'RS' }, rb: { color: '#CC342D', label: 'RB' },
-    swift: { color: '#F05138', label: 'SW' }, dart: { color: '#00B4AB', label: 'DT' },
-    json: { color: '#F1E05A', label: '{}' }, xml: { color: '#E34C26', label: 'XM' },
-    yml: { color: '#CB171E', label: 'YM' }, yaml: { color: '#CB171E', label: 'YM' },
-    md: { color: '#083FA1', label: 'MD' }, txt: { color: '#8b949e', label: 'TX' },
-    sh: { color: '#89E051', label: 'SH' }, bat: { color: '#C1F12E', label: 'BT' },
-    gradle: { color: '#02303A', label: 'GR' }, svg: { color: '#FFB13B', label: 'SV' },
-    png: { color: '#a453c9', label: '🖼' }, jpg: { color: '#a453c9', label: '🖼' },
-    gif: { color: '#a453c9', label: '🖼' }, ico: { color: '#a453c9', label: '🖼' },
-    gitignore: { color: '#F05033', label: 'GI' }, dockerfile: { color: '#384D54', label: 'DK' },
-    toml: { color: '#9C4221', label: 'TM' }, cfg: { color: '#8b949e', label: 'CF' },
-    ini: { color: '#8b949e', label: 'IN' }, sql: { color: '#E38C00', label: 'SQ' },
-    php: { color: '#4F5D95', label: 'PH' }, r: { color: '#198CE7', label: ' R' },
-    ipynb: { color: '#DA5B0B', label: 'NB' },
-  };
-  return map[ext] || { color: '#8b949e', label: '📄' };
-}
-
-function formatSize(bytes) {
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-}
-
-// ===== Router =====
-function getRoute() {
-  const hash = window.location.hash || '#/';
-  if (hash === '#/' || hash === '#') return { page: 'home' };
-
-  const catMatch = hash.match(/^#\/category\/(.+)$/);
-  if (catMatch) return { page: 'category', category: decodeURIComponent(catMatch[1]) };
-
-  const repoMatch = hash.match(/^#\/repo\/(.+)$/);
-  if (repoMatch) return { page: 'repo', repo: decodeURIComponent(repoMatch[1]) };
-
-  return { page: 'home' };
-}
-
-function navigate(hash) {
-  window.location.hash = hash;
-}
-
-// ===== Stats Bar =====
-function renderStatsBar() {
-  const totalRepos = allRepos.length;
-  const publicCount = allRepos.filter(r => !r.private).length;
-  const privateCount = allRepos.filter(r => r.private).length;
-  const totalStars = allRepos.reduce((sum, r) => sum + (r.stargazers_count || 0), 0);
-  const catCount = Object.keys(categorizedRepos).length;
-
-  $('#stats-bar').innerHTML = `
-    <div class="stat-chip">
-      <span class="stat-dot" style="background: var(--accent-blue)"></span>
-      <span class="stat-value">${totalRepos}</span> Repositories
-    </div>
-    <div class="stat-chip">
-      <span class="stat-dot" style="background: var(--accent-green)"></span>
-      <span class="stat-value">${publicCount}</span> Public
-    </div>
-    ${privateCount > 0 ? `
-    <div class="stat-chip">
-      <span class="stat-dot" style="background: var(--accent-orange)"></span>
-      <span class="stat-value">${privateCount}</span> Private
-    </div>` : ''}
-    <div class="stat-chip">
-      <span class="stat-dot" style="background: var(--accent-yellow)"></span>
-      <span class="stat-value">${totalStars}</span> Stars
-    </div>
-    <div class="stat-chip">
-      <span class="stat-dot" style="background: var(--accent-purple)"></span>
-      <span class="stat-value">${catCount}</span> Categories
-    </div>
-  `;
-}
-
-// ===== Breadcrumb =====
-function renderBreadcrumb(route) {
-  const bc = $('#breadcrumb');
-  if (route.page === 'home') {
-    bc.innerHTML = '';
-    return;
-  }
-
-  let html = `<a href="#/">Home</a>`;
-
-  if (route.page === 'category') {
-    const cat = CATEGORIES[route.category];
-    html += `<span class="bc-sep">/</span>`;
-    html += `<span class="bc-current">${cat ? cat.icon : '📁'} ${route.category}</span>`;
-  }
-
-  if (route.page === 'repo') {
-    // Find which category this repo belongs to
-    let repoCat = null;
-    for (const [catName, repos] of Object.entries(categorizedRepos)) {
-      if (repos.find(r => r.name === route.repo)) {
-        repoCat = catName;
-        break;
-      }
-    }
-    if (repoCat) {
-      const cat = CATEGORIES[repoCat];
-      html += `<span class="bc-sep">/</span>`;
-      html += `<a href="#/category/${encodeURIComponent(repoCat)}">${cat ? cat.icon : '📁'} ${repoCat}</a>`;
-    }
-    html += `<span class="bc-sep">/</span>`;
-    html += `<span class="bc-current">${route.repo}</span>`;
-  }
-
-  bc.innerHTML = html;
-}
-
-
-// ============================================================
-//  PAGE 1: HOME — Folder Cards + Quick Access Repo Tree
-// ============================================================
-function renderHomePage() {
-  const container = $('#page-container');
-  const sortedCats = Object.entries(categorizedRepos).sort((a, b) => b[1].length - a[1].length);
-
-  let html = '';
-
-  // Section: Language Folders
-  html += `
-    <div class="section-title">
-      <span class="title-icon">📁</span>
-      Language Folders
-      <span class="title-count">${sortedCats.length} categories</span>
-    </div>
-    <div class="folder-grid" id="folder-grid">
-  `;
-
-  for (const [catName, repos] of sortedCats) {
-    const cat = CATEGORIES[catName];
-    html += `
-      <a href="#/category/${encodeURIComponent(catName)}" class="folder-card" id="folder-${catName.replace(/[^a-zA-Z0-9]/g, '')}">
-        <div class="folder-card-icon ${cat.cssClass}">${cat.icon}</div>
-        <div class="folder-card-info">
-          <div class="folder-card-name">${catName}</div>
-          <div class="folder-card-count">${repos.length} repo${repos.length !== 1 ? 's' : ''}</div>
-        </div>
-        <span class="folder-card-arrow">${icons.arrowRight}</span>
-      </a>
-    `;
-  }
-  html += `</div>`;
-
-  // Section: Quick Access — All Repos Tree (VS Code Explorer Style)
-  html += `
-    <div class="quick-tree-section">
-      <div class="section-title">
-        <span class="title-icon">🌳</span>
-        All Repositories — Quick Access
-        <span class="title-count">${allRepos.length} repos</span>
-        <div class="tree-toggle-actions" style="margin-left: auto;">
-          <button class="btn-tree-toggle" id="btn-quick-collapse" title="Collapse all folders">⊟ Collapse All</button>
-          <button class="btn-tree-toggle" id="btn-quick-expand" title="Expand all folders">⊞ Expand All</button>
-        </div>
-      </div>
-      <div class="quick-tree" id="quick-tree">
-  `;
-
-  for (const [catName, repos] of sortedCats) {
-    const cat = CATEGORIES[catName];
-    html += `
-      <div class="explorer-folder expanded" data-cat="${catName}">
-        <span class="tree-toggle" style="color: inherit;">${icons.chevron}</span>
-        📂 ${cat.icon} ${catName}
-      </div>
-      <ul class="explorer-file-list open" data-cat="${catName}">
-        ${repos.map(repo => {
-      const linkUrl = repo.homepage || ((catName === 'Web' || catName === 'README Only / Empty') ? `https://${currentUsername}.github.io/${repo.name}/` : null);
-
-      let linkText = '🌐 Link';
-      if (catName === 'Web') linkText = '🌐 Website';
-      else if (catName === 'Android & Kotlin') linkText = '⬇️ Download Apk';
-      else if (catName === 'README Only / Empty') linkText = '👁️ Preview';
-
-      return `
-          <li data-repo="${repo.name}">
-            <span class="explorer-file-icon">📄</span>
-            <span class="repo-link" title="${repo.name}">${repo.name}</span>
-            ${repo.private ? '<span class="explorer-private-badge">Private</span>' : ''}
-            ${repo.description ? `<span class="explorer-description">- ${escapeHtml(repo.description)}</span>` : ''}
-            ${linkUrl ? `<a href="${linkUrl}" target="_blank" rel="noopener" class="explorer-website-link" title="${linkText}" onclick="event.stopPropagation()">${linkText}</a>` : ''}
-          </li>
-          `;
-    }).join('')}
-      </ul>
-    `;
-  }
-  html += `</div></div>`;
-
-  container.innerHTML = html;
-
-  // Bind events
-  bindHomeEvents();
-}
-
-function bindHomeEvents() {
-  // Repo click → navigate to Page 3
-  $$('.explorer-file-list li').forEach(item => {
-    item.addEventListener('click', () => {
-      navigate(`#/repo/${encodeURIComponent(item.dataset.repo)}`);
-    });
-  });
-
-  // Folder toggles
-  $$('.explorer-folder').forEach(folder => {
-    folder.addEventListener('click', () => {
-      folder.classList.toggle('expanded');
-      const cat = folder.dataset.cat;
-      const list = document.querySelector(`.explorer-file-list[data-cat="${CSS.escape(cat)}"]`);
-      if (list) {
-        list.classList.toggle('open');
-      }
-    });
-  });
-
-  // Global expand/collapse for Quick Access
-  const btnCollapse = document.getElementById('btn-quick-collapse');
-  const btnExpand = document.getElementById('btn-quick-expand');
-  if (btnCollapse) {
-    btnCollapse.addEventListener('click', () => {
-      $$('.explorer-file-list').forEach(list => list.classList.remove('open'));
-      $$('.explorer-folder').forEach(f => f.classList.remove('expanded'));
-    });
-  }
-  if (btnExpand) {
-    btnExpand.addEventListener('click', () => {
-      $$('.explorer-file-list').forEach(list => list.classList.add('open'));
-      $$('.explorer-folder').forEach(f => f.classList.add('expanded'));
-    });
-  }
-}
-
-function filterHomeTree(term) {
-  $$('.explorer-file-list').forEach(list => {
-    const catName = list.dataset.cat;
-    const items = list.querySelectorAll('li');
-    let visibleCount = 0;
-
-    items.forEach(item => {
-      const name = (item.dataset.repo || '').toLowerCase();
-      const desc = (item.querySelector('.explorer-description')?.textContent || '').toLowerCase();
-      const match = !term || name.includes(term) || desc.includes(term);
-      item.style.display = match ? '' : 'none';
-      if (match) visibleCount++;
-    });
-
-    // Hide folder + list if no matches
-    const folderEl = document.querySelector(`.explorer-folder[data-cat="${catName}"]`);
-    if (folderEl) {
-      folderEl.style.display = visibleCount === 0 && term ? 'none' : '';
-    }
-    list.style.display = visibleCount === 0 && term ? 'none' : '';
-  });
-
-  // Also filter folder cards
-  $$('.folder-card').forEach(card => {
-    if (!term) {
-      card.style.display = '';
-      return;
-    }
-    const href = card.getAttribute('href');
-    const catName = decodeURIComponent(href.replace('#/category/', ''));
-    const repos = categorizedRepos[catName] || [];
-    const catMatch = catName.toLowerCase().includes(term);
-    const repoMatch = repos.some(r => r.name.toLowerCase().includes(term));
-    card.style.display = catMatch || repoMatch ? '' : 'none';
-  });
-}
-
-
-// ============================================================
-//  PAGE 2: CATEGORY — Repos for a specific language/category
-// ============================================================
-function renderCategoryPage(catName) {
-  const container = $('#page-container');
-  const cat = CATEGORIES[catName];
-  const repos = categorizedRepos[catName];
-
-  if (!repos || repos.length === 0) {
-    container.innerHTML = `
-      <a href="#/" class="back-btn">${icons.arrowLeft} Back to Home</a>
-      <div class="empty-state">
-        <div class="empty-state-icon">🔍</div>
-        <div class="empty-state-text">Category "${catName}" not found</div>
-        <div class="empty-state-hint">Go back to the home page to browse categories</div>
-      </div>
-    `;
-    return;
-  }
-
-  let html = '';
-
-  // Back button
-  html += `<a href="#/" class="back-btn">${icons.arrowLeft} Back to Home</a>`;
-
-  // Category header
-  html += `
-    <div class="category-header-section">
-      <div class="category-header-icon ${cat.cssClass}" style="font-size: 28px;">${cat.icon}</div>
-      <div class="category-header-info">
-        <h1>${catName}</h1>
-        <p>${repos.length} repositor${repos.length !== 1 ? 'ies' : 'y'} • Languages: ${cat.languages.length > 0 ? cat.languages.join(', ') : 'None detected'}</p>
-      </div>
-    </div>
-  `;
-
-  // Search
-  html += `
-    <div class="search-section">
-      <div class="search-box">
-        ${icons.search}
-        <input type="text" id="cat-search" placeholder="Search in ${catName}..." autocomplete="off">
-      </div>
-    </div>
-  `;
-
-  // Repo cards grid
-  html += `<div class="repo-grid" id="repo-grid">`;
-  for (const repo of repos) {
-    const updated = new Date(repo.updated_at).toLocaleDateString('en-US', {
-      year: 'numeric', month: 'short', day: 'numeric'
-    });
-
-    html += `
-      <a href="#/repo/${encodeURIComponent(repo.name)}" class="repo-card" data-repo="${repo.name}">
-        <div class="repo-card-top">
-          <span class="repo-card-icon">${icons.repo}</span>
-          <span class="repo-card-name">${repo.name}</span>
-          <span class="repo-card-badge ${repo.private ? 'private' : 'public'}">${repo.private ? '🔒 Private' : 'Public'}</span>
-          <span class="repo-card-arrow">${icons.arrowRight}</span>
-        </div>
-        <div class="repo-card-desc">${repo.description || 'No description provided.'}</div>
-        <div class="repo-card-meta">
-          ${repo.language ? `
-            <span class="repo-card-meta-item">
-              <span class="repo-card-meta-dot" style="background: ${getLanguageColor(repo.language)};"></span>
-              ${repo.language}
-            </span>
-          ` : ''}
-          <span class="repo-card-meta-item">${icons.star} ${repo.stargazers_count || 0}</span>
-          <span class="repo-card-meta-item">${icons.fork} ${repo.forks_count || 0}</span>
-          <span class="repo-card-meta-item">Updated ${updated}</span>
-        </div>
-      </a>
-    `;
-  }
-  html += `</div>`;
-
-  container.innerHTML = html;
-
-  // Search
-  const searchInput = $('#cat-search');
-  if (searchInput) {
-    searchInput.addEventListener('input', () => {
-      const term = searchInput.value.toLowerCase();
-      $$('.repo-card').forEach(card => {
-        const name = card.dataset.repo.toLowerCase();
-        const desc = (card.querySelector('.repo-card-desc')?.textContent || '').toLowerCase();
-        card.style.display = (!term || name.includes(term) || desc.includes(term)) ? '' : 'none';
-      });
-    });
-  }
-}
-
-
-// ============================================================
-//  PAGE 3: REPO TREE — File structure (tree API called on demand)
-// ============================================================
-async function renderRepoPage(repoName) {
-  const container = $('#page-container');
-  const repo = allRepos.find(r => r.name === repoName);
-
-  if (!repo) {
-    container.innerHTML = `
-      <a href="#/" class="back-btn">${icons.arrowLeft} Back to Home</a>
-      <div class="empty-state">
-        <div class="empty-state-icon">🔍</div>
-        <div class="empty-state-text">Repository "${repoName}" not found</div>
-        <div class="empty-state-hint">Go back to the home page to browse repositories</div>
-      </div>
-    `;
-    return;
-  }
-
-  // Find category for back navigation
-  let repoCat = null;
-  for (const [catName, repos] of Object.entries(categorizedRepos)) {
-    if (repos.find(r => r.name === repoName)) {
-      repoCat = catName;
-      break;
-    }
-  }
-
-  const backHref = repoCat ? `#/category/${encodeURIComponent(repoCat)}` : '#/';
-  const backLabel = repoCat || 'Home';
-
-  // Back button + repo header + loading
-  let html = `<a href="${backHref}" class="back-btn">${icons.arrowLeft} Back to ${backLabel}</a>`;
-  html += `<div class="repo-detail-section">`;
-  html += renderRepoHeader(repo);
-  html += `
-    <div class="file-tree-container">
-      <div class="file-tree-loading">
-        <div class="spinner"></div>
-        <div>Loading file structure...</div>
-      </div>
-    </div>
-  `;
-  html += `</div>`;
-
-  container.innerHTML = html;
-
-  // Fetch tree
+// Gives false when the browser does not allow storage
+function setToken(token, remember = false) {
   try {
-    const treeData = await fetchRepoTree(repoName);
-    renderFileTreeInPage(repo, treeData);
-  } catch (err) {
-    const treeContainer = container.querySelector('.file-tree-container');
-    if (treeContainer) {
-      treeContainer.innerHTML = `
-        <div class="error-state">
-          <div class="error-icon">⚠️</div>
-          <div class="error-message">${err.message}</div>
-          <div class="error-hint">Make sure the repository has a main or master branch</div>
-        </div>
-      `;
-    }
+    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    if (token) (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
+    return true;
+  } catch {
+    return false;
   }
 }
 
-function renderRepoHeader(repo) {
-  const updated = new Date(repo.updated_at).toLocaleDateString('en-US', {
-    year: 'numeric', month: 'short', day: 'numeric'
-  });
-
-  // Check category to determine website link and label
-  let repoCatName = '';
-  for (const [catName, reposList] of Object.entries(categorizedRepos)) {
-    if (reposList.find(r => r.name === repo.name)) {
-      repoCatName = catName;
-      break;
-    }
+// ===== GitHub =====
+class Problem extends Error {
+  constructor(details) {
+    super(details.kind);
+    Object.assign(this, details);
   }
-
-  let linkText = 'Link';
-  let linkIcon = '🌐';
-  if (repoCatName === 'Web') { linkText = 'WebSite'; linkIcon = '🌐'; }
-  else if (repoCatName === 'Android & Kotlin') { linkText = 'Download Apk'; linkIcon = '⬇️'; }
-  else if (repoCatName === 'README Only / Empty') { linkText = 'Preview'; linkIcon = '👁️'; }
-
-  let hasWebsite = (repoCatName === 'Web' || repoCatName === 'README Only / Empty');
-  const linkUrl = repo.homepage || (hasWebsite ? `https://${currentUsername}.github.io/${repo.name}/` : null);
-
-  return `
-    <div class="repo-header">
-      <div class="repo-info">
-        <div class="repo-name">
-          ${repo.name}
-          <span class="badge ${repo.private ? 'badge-private' : 'badge-public'}">
-            ${repo.private ? '🔒 Private' : 'Public'}
-          </span>
-        </div>
-        ${repo.description ? `<div class="repo-description">${escapeHtml(repo.description)}</div>` : ''}
-        ${linkUrl ? `
-          <div style="margin-top: 8px;">
-            <a href="${linkUrl}" target="_blank" rel="noopener" class="repo-header-website-link">
-              <span style="font-size: 14px;">${linkIcon}</span> ${linkText}
-            </a>
-          </div>
-        ` : ''}
-        <div class="repo-meta">
-          ${repo.language ? `<span class="repo-meta-item">
-            <span style="background: ${getLanguageColor(repo.language)}; width: 12px; height: 12px; border-radius: 50%; display: inline-block;"></span>
-            ${repo.language}
-          </span>` : ''}
-          <span class="repo-meta-item">${icons.star} ${repo.stargazers_count || 0}</span>
-          <span class="repo-meta-item">${icons.fork} ${repo.forks_count || 0}</span>
-          <span class="repo-meta-item">Updated ${updated}</span>
-        </div>
-      </div>
-      <div class="repo-actions" style="display: flex; gap: 12px; align-items: center;">
-        <a href="${repo.html_url}/archive/refs/heads/${repo.default_branch || 'main'}.zip" target="_blank" rel="noopener" class="btn-outline">
-          <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14Z"/><path d="M7.25 10.19 3.53 6.47a.749.749 0 0 1 1.06-1.06l2.41 2.41V2a.75.75 0 0 1 1.5 0v5.82l2.41-2.41a.749.749 0 0 1 1.06 1.06l-3.72 3.72a.749.749 0 0 1-1.06 0Z"/></svg>
-          Download ZIP
-        </a>
-        <a href="${repo.html_url}" target="_blank" rel="noopener" class="btn-outline">
-          ${icons.external} Open on GitHub
-        </a>
-      </div>
-    </div>
-  `;
 }
 
-function buildTreeStructure(items) {
-  const root = { children: {}, type: 'tree' };
+let requestsLeft = null; // { left, limit } as GitHub reported it last
+const refusedTokens = new Set();
 
-  items.forEach(item => {
-    const parts = item.path.split('/');
-    let current = root;
+async function ask(path, { fresh = false, token = getToken() } = {}) {
+  try {
+    const answer = await fetch(`https://api.github.com${path}`, {
+      cache: fresh ? 'no-cache' : 'default',
+      headers: { Accept: 'application/vnd.github+json', ...(token && { Authorization: `Bearer ${token}` }) },
+    });
+    if (answer.headers.has('x-ratelimit-remaining')) {
+      requestsLeft = { left: Number(answer.headers.get('x-ratelimit-remaining')), limit: Number(answer.headers.get('x-ratelimit-limit')) };
+    }
+    if (answer.status === 401) refusedTokens.add(token);
+    else refusedTokens.delete(token);
+    if (!answer.ok) throw new Problem(Core.problemOf(answer.status, answer.headers));
+    return { data: await answer.json(), link: answer.headers.get('link') };
+  } catch (error) {
+    throw error instanceof Problem ? error : new Problem({ kind: 'offline' });
+  }
+}
 
-    parts.forEach((part, i) => {
-      if (!current.children[part]) {
-        current.children[part] = {
-          name: part,
-          type: i === parts.length - 1 ? item.type : 'tree',
-          path: parts.slice(0, i + 1).join('/'),
-          children: {},
-          size: item.size || 0,
+// All pages of a list. The first answer tells how many there are.
+async function askAll(path, options) {
+  const page = n => ask(`${path}?per_page=100&sort=pushed&page=${n}`, options);
+  const first = await page(1);
+  const others = await Promise.all(Array.from({ length: Core.pagesToLoad(first.link) - 1 }, (_, i) => page(i + 2)));
+  return [first, ...others].flatMap(answer => answer.data);
+}
+
+// Whose token is it? Only that person's page may show the token's private list.
+let tokenOwner = { token: '', login: '' };
+async function askTokenOwner() {
+  const token = getToken();
+  if (token === tokenOwner.token) return tokenOwner.login;
+  const login = token ? (await ask('/user', { token })).data.login : '';
+  if (token === getToken()) tokenOwner = { token, login };
+  return login;
+}
+
+// ===== What the page shows =====
+// One entry for each profile opened so far, so Back does not ask GitHub again.
+// { login, profile, repos, groups, problem, loading, token }. An answer is always written into the entry it was asked
+// for, so a slow one can never end up under another name.
+const entries = new Map();
+let shown = null;
+let sortBy = 'pushed';
+const closedFolders = new Set();
+const fileLists = new Map(); // full repository name -> promise of its file list
+const strays = new Map(); // address of a repository that is not in the list -> { repo } or { problem }, empty while asking
+
+async function load(entry, fresh = false) {
+  if (entry.loading) return;
+  Object.assign(entry, { loading: true, token: getToken() });
+  showBusy();
+  say(`Loading the repositories of @${entry.login}`);
+  const path = `/users/${encodeURIComponent(entry.login)}`;
+  let result = '';
+  try {
+    if (Core.parseProfileInput(entry.login) !== entry.login) throw new Problem({ kind: 'not-found' }); // GitHub allows no such name
+    const [profile, open, owner] = await Promise.all([ask(path, { fresh }), askAll(`${path}/repos`, { fresh }), askTokenOwner()]);
+    const own = owner && Core.same(owner, entry.login) ? await askAll('/user/repos', { fresh }) : [];
+    const repos = Core.mergeRepos(open, own);
+    Object.assign(entry, { login: profile.data.login, profile: profile.data, repos, groups: Core.groupRepos(repos), problem: null });
+    if (fresh) {
+      fileLists.clear();
+      strays.clear();
+      result = `Up to date: ${repositories(repos.length)}`;
+      const route = Core.parseRoute(location.hash);
+      const repo = entry === shown && route.page === 'repo' && Core.findRepo(repos, route, entry.login);
+      if (repo) await filesOf(repo).catch(() => {}); // the old page stays until its files are here too, so nothing jumps
+    }
+  } catch (problem) {
+    if (!(problem instanceof Problem)) console.error(problem);
+    if (entry.repos) result = `Not updated. ${explain(problem, entry.login).title}.`;
+    else entry.problem = problem;
+  }
+  entry.loading = false;
+  if (entry !== shown) return;
+  showBusy();
+  draw();
+  if (result) toast(result);
+  else say(entry.problem ? explain(entry.problem, entry.login).title : `${repositories(entry.repos.length)} in ${Core.count(entry.groups.size, 'folder')}`);
+  if ($('#search').open) drawResults();
+}
+
+function showBusy() {
+  const busy = Boolean(shown && shown.loading);
+  $('#refresh').classList.toggle('busy', busy);
+  $('#main').setAttribute('aria-busy', busy);
+}
+
+// The file list of a repository, or of one folder in it by its id. GitHub cuts very long lists off. Then the first
+// level is asked for on its own, so that no top folder is missing. "fresh", because the page keeps what it has itself.
+async function askFiles(repo, ref) {
+  const { data } = await ask(Core.treePath(repo, ref), { fresh: true });
+  if (!data.truncated) return { entries: data.tree, cut: false };
+  const top = await ask(Core.treePath(repo, ref, false), { fresh: true });
+  return { entries: Core.mendList(data.tree, top.data.tree), cut: true };
+}
+
+function filesOf(repo) {
+  const key = repo.full_name;
+  if (!fileLists.has(key)) {
+    fileLists.set(key, askFiles(repo).catch(problem => {
+      fileLists.delete(key);
+      throw problem;
+    }));
+  }
+  return fileLists.get(key);
+}
+
+function filesIn(list) {
+  const folders = list.entries.filter(e => e.type === 'tree').length;
+  return `${list.cut ? 'Over ' : ''}${Core.count(list.entries.length - folders, 'file')}${folders ? ` in ${Core.count(folders, 'folder')}` : ''}`;
+}
+
+// The repository in the address. When it is not in the list, GitHub is asked for it once: the list may end before it,
+// or the repository has a new name.
+function lookUp(route) {
+  const { login, repos } = shown;
+  const repo = Core.findRepo(repos, route, login);
+  if (repo) return { repo };
+  const path = Core.repoPath(login, route.name);
+  if (!path || (route.owner && !Core.same(route.owner, login))) return { problem: { kind: 'not-found' } };
+  if (!strays.has(path)) {
+    const here = location.href;
+    const stray = {};
+    strays.set(path, stray);
+    ask(path).then(({ data }) => { stray.repo = data; }, problem => { stray.problem = problem; }).then(() => {
+      if (location.href === here && strays.get(path) === stray) draw();
+    });
+  }
+  return strays.get(path);
+}
+
+// ===== Problems, in words =====
+// The true cause, and what to do about it. "again" is what "Try again" does.
+function explain({ kind, resetAt }, login = '', again = reload) {
+  const retry = ['Try again', again];
+  const time = resetAt ? new Date(resetAt).toLocaleTimeString([], { timeStyle: 'short' }) : 'an hour from now';
+  switch (kind) {
+    case 'rate-limit':
+      return getToken()
+        ? { title: 'This hour’s requests are used up', text: `GitHub answers again at ${time}.`, actions: [retry] }
+        : {
+          title: 'This hour’s requests are used up',
+          text: `Without a token GitHub answers 60 requests an hour from one network. It answers again at ${time}. With a token you get 5,000 an hour.`,
+          actions: [['Add a token', openSettings], retry],
         };
-      }
-      current = current.children[part];
-    });
-  });
-
-  return root;
-}
-
-function renderTreeNode(node, repoName, depth = 0) {
-  const repo = allRepos.find(r => r.name === repoName);
-  const defaultBranch = repo && repo.default_branch ? repo.default_branch : 'main';
-
-  const sortedChildren = Object.values(node.children).sort((a, b) => {
-    if (a.type === 'tree' && b.type !== 'tree') return -1;
-    if (a.type !== 'tree' && b.type === 'tree') return 1;
-    return a.name.localeCompare(b.name);
-  });
-
-  let html = '<ul>';
-
-  sortedChildren.forEach((child, idx) => {
-    const isDir = child.type === 'tree';
-    const hasChildren = Object.keys(child.children).length > 0;
-    const isLast = idx === sortedChildren.length - 1;
-    const fileInfo = getFileIcon(child.name);
-    const fileUrl = `https://github.com/${currentUsername}/${repoName}/blob/${defaultBranch}/${child.path}`;
-    const dirUrl = `https://github.com/${currentUsername}/${repoName}/tree/${defaultBranch}/${child.path}`;
-
-    if (isDir) {
-      html += `
-        <li${isLast ? ' class="tree-last"' : ''}>
-          <div class="file-tree-item dir" data-path="${child.path}">
-            <span class="tree-toggle">${icons.chevron}</span>
-            <span class="file-icon" style="color: #58a6ff;">${icons.folder}</span>
-            <span class="file-name"><a href="${dirUrl}" target="_blank" rel="noopener">${child.name}</a></span>
-          </div>
-          ${hasChildren ? `<div class="dir-children">${renderTreeNode(child, repoName, depth + 1)}</div>` : ''}
-        </li>`;
-    } else {
-      const sizeStr = child.size ? formatSize(child.size) : '';
-      html += `
-        <li${isLast ? ' class="tree-last"' : ''}>
-          <div class="file-tree-item">
-            <span class="file-icon" style="color: ${fileInfo.color};">${icons.file}</span>
-            <span class="file-name"><a href="${fileUrl}" target="_blank" rel="noopener">${child.name}</a></span>
-            ${sizeStr ? `<span class="file-size">${sizeStr}</span>` : ''}
-          </div>
-        </li>`;
-    }
-  });
-
-  html += '</ul>';
-  return html;
-}
-
-function renderFileTreeInPage(repo, treeData) {
-  const structure = buildTreeStructure(treeData.tree || []);
-  const treeHtml = renderTreeNode(structure, repo.name);
-
-  const fileCount = (treeData.tree || []).filter(i => i.type === 'blob').length;
-  const dirCount = (treeData.tree || []).filter(i => i.type === 'tree').length;
-
-  // Find the repo-detail-section and replace its file-tree part
-  const section = document.querySelector('.repo-detail-section');
-  if (!section) return;
-
-  // Remove existing file-tree-container and tree-stats
-  const existingTreeContainer = section.querySelector('.file-tree-container');
-  const existingStats = section.querySelector('.tree-stats');
-  if (existingStats) existingStats.remove();
-
-  // Insert stats
-  const statsDiv = document.createElement('div');
-  statsDiv.className = 'tree-stats';
-  statsDiv.innerHTML = `
-    <span>📁 ${dirCount} folders</span>
-    <span>📄 ${fileCount} files</span>
-    ${treeData.truncated ? '<span style="color: var(--accent-orange);">⚠️ Tree truncated (large repo)</span>' : ''}
-    <div class="tree-toggle-actions">
-      <button class="btn-tree-toggle" id="btn-collapse-all" title="Collapse all folders">⊟ Collapse All</button>
-      <button class="btn-tree-toggle" id="btn-expand-all" title="Expand all folders">⊞ Expand All</button>
-    </div>
-  `;
-
-  if (existingTreeContainer) {
-    section.insertBefore(statsDiv, existingTreeContainer);
-    existingTreeContainer.innerHTML = `<div class="file-tree">${treeHtml}</div>`;
-  }
-
-  // Bind directory toggle (chevron + children)
-  $$('.file-tree-item.dir').forEach(dir => {
-    dir.addEventListener('click', (e) => {
-      e.stopPropagation();
-      // Don't toggle if the user clicked the GitHub link
-      if (e.target.closest('a')) return;
-      const children = dir.parentElement.querySelector('.dir-children');
-      if (children) {
-        const isOpen = children.classList.toggle('open');
-        if (isOpen) {
-          dir.classList.add('expanded');
-        } else {
-          dir.classList.remove('expanded');
-        }
-      }
-    });
-  });
-
-  // Auto-expand ALL directories so the full tree is visible
-  document.querySelectorAll('.file-tree .dir-children').forEach(el => {
-    el.classList.add('open');
-  });
-  document.querySelectorAll('.file-tree-item.dir').forEach(el => {
-    el.classList.add('expanded');
-  });
-
-  // Bind Collapse All / Expand All buttons
-  const collapseBtn = document.getElementById('btn-collapse-all');
-  const expandBtn = document.getElementById('btn-expand-all');
-
-  if (collapseBtn) {
-    collapseBtn.addEventListener('click', () => {
-      document.querySelectorAll('.file-tree .dir-children').forEach(el => {
-        el.classList.remove('open');
-      });
-      document.querySelectorAll('.file-tree-item.dir').forEach(el => {
-        el.classList.remove('expanded');
-      });
-    });
-  }
-
-  if (expandBtn) {
-    expandBtn.addEventListener('click', () => {
-      document.querySelectorAll('.file-tree .dir-children').forEach(el => {
-        el.classList.add('open');
-      });
-      document.querySelectorAll('.file-tree-item.dir').forEach(el => {
-        el.classList.add('expanded');
-      });
-    });
-  }
-}
-
-
-// ===== Utility =====
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
-// ===== Settings Modal =====
-function openSettings() {
-  const token = getToken();
-  $('#token-input').value = token;
-  updateTokenStatus();
-  $('#settings-modal').classList.add('visible');
-}
-
-function closeSettings() {
-  $('#settings-modal').classList.remove('visible');
-}
-
-function updateTokenStatus() {
-  const token = getToken();
-  const statusEl = $('#token-status');
-  const settingsBtn = $('#btn-settings');
-
-  if (token) {
-    statusEl.className = 'token-status connected';
-    statusEl.innerHTML = '🟢 Personal Access Token is configured';
-    settingsBtn.classList.add('has-token');
-  } else {
-    statusEl.className = 'token-status disconnected';
-    statusEl.innerHTML = '⚪ No token configured — showing public repos only';
-    settingsBtn.classList.remove('has-token');
-  }
-}
-
-function saveToken() {
-  const token = $('#token-input').value.trim();
-  setToken(token || null);
-  updateTokenStatus();
-  closeSettings();
-  showToast(token ? '✅ Token saved! Reloading repos...' : '🗑️ Token removed. Reloading...', 'success');
-  treeCache = {};
-  loadRepos();
-}
-
-function deleteToken() {
-  setToken(null);
-  $('#token-input').value = '';
-  updateTokenStatus();
-  closeSettings();
-  showToast('🗑️ Token deleted. Reloading...', 'success');
-  treeCache = {};
-  loadRepos();
-}
-
-// ===== Toast =====
-function showToast(message, type = 'success') {
-  const toast = $('#toast');
-  toast.textContent = message;
-  toast.className = `toast ${type}`;
-  requestAnimationFrame(() => toast.classList.add('visible'));
-  setTimeout(() => toast.classList.remove('visible'), 3000);
-}
-
-// ===== Loading State =====
-function showLoadingState() {
-  const container = $('#page-container');
-  container.innerHTML = `
-    <div class="section-title">
-      <span class="title-icon">📁</span>
-      Loading Repositories...
-    </div>
-    <div class="folder-grid">
-      ${Array(6).fill(0).map(() => `<div class="skeleton skeleton-card"></div>`).join('')}
-    </div>
-    <div style="margin-top: 40px;">
-      ${Array(8).fill(0).map(() => `
-        <div style="padding: 10px 12px;">
-          <div class="skeleton skeleton-line" style="width: ${60 + Math.random() * 30}%"></div>
-        </div>
-      `).join('')}
-    </div>
-  `;
-  $('#stats-bar').innerHTML = '';
-  $('#breadcrumb').innerHTML = '';
-}
-
-// ===== Main Router =====
-function renderPage() {
-  if (!isLoaded) return;
-
-  const route = getRoute();
-  renderBreadcrumb(route);
-
-  // Re-animate container
-  const container = $('#page-container');
-  container.style.animation = 'none';
-  // Trigger reflow
-  void container.offsetHeight;
-  container.style.animation = '';
-
-  switch (route.page) {
-    case 'home':
-      renderHomePage();
-      break;
-    case 'category':
-      renderCategoryPage(route.category);
-      break;
-    case 'repo':
-      renderRepoPage(route.repo);
-      break;
+    case 'bad-token':
+      return {
+        title: 'GitHub did not accept the token',
+        text: 'It may have expired or been deleted. Use a new one, or go on without it and see public repositories only.',
+        actions: [['Change the token', openSettings], ['Go on without it', removeToken]],
+      };
+    case 'forbidden':
+      return {
+        title: 'GitHub does not allow this',
+        text: getToken() ? 'The token may be missing a permission, or the organisation has not approved it.' : 'GitHub has blocked access to this content.',
+        actions: [retry],
+      };
+    case 'not-found':
+      return login
+        ? { title: `GitHub has no profile called “${login}”`, text: 'Check the spelling, or look for another one.', actions: [['Open another profile', openSearch]] }
+        : { title: 'GitHub cannot find these files', text: 'The repository may have been renamed, deleted or made private since the list was loaded.', actions: [['Load the list again', reload]] };
+    case 'empty':
+      return { title: 'This repository is empty', text: 'Nothing has been pushed to it yet.', isEmpty: true };
+    case 'offline':
+      return { title: 'No connection to GitHub', text: 'Check your internet connection. A blocker in the browser can also stop requests to api.github.com.', actions: [retry] };
     default:
-      renderHomePage();
+      return { title: 'GitHub is having trouble right now', text: 'It answered with an error. This usually passes within minutes.', actions: [retry] };
   }
 }
 
-// ===== Profile Management =====
-let currentProfileInfo = null;
-
-async function fetchUserProfileData() {
-  try {
-    const res = await fetch(`https://api.github.com/users/${encodeURIComponent(currentUsername)}`, { headers: getHeaders() });
-    if (res.ok) {
-      currentProfileInfo = await res.json();
-    } else {
-      currentProfileInfo = null;
-    }
-  } catch (e) {
-    currentProfileInfo = null;
-  }
+function notice({ title, text, actions = [], isEmpty = false }, level = 'h1') {
+  return h('div', { class: isEmpty ? 'notice' : 'notice problem' },
+    icon(isEmpty ? 'folder' : 'alert'),
+    h('div', null,
+      h(level, { tabindex: '-1' }, title),
+      h('p', null, text),
+      actions.length > 0 && h('div', { class: 'actions' }, actions.map(([label, act], i) => button(label, act, i ? '' : 'main')))));
 }
 
-function updateProfileUI() {
-  const userHeaderEl = $('#header-user-display');
-  if (userHeaderEl) userHeaderEl.textContent = currentUsername;
+// ===== Pieces used on several pages =====
+const homeHash = '#/';
+const colors = name => ({ '--c': Core.folderOf(name).color, '--ink': Core.inkOn(Core.folderOf(name).color) });
 
-  const profileUsernameEl = $('#profile-username');
-  if (profileUsernameEl) {
-    if (currentProfileInfo && currentProfileInfo.name) {
-      profileUsernameEl.innerHTML = `${escapeHtml(currentProfileInfo.name)} <span style="font-size: 14px; font-weight: 500; color: var(--text-secondary);">(@${currentUsername})</span>`;
-    } else {
-      profileUsernameEl.textContent = `@${currentUsername}`;
-    }
-  }
+const dot = language => h('span', { class: 'dot', style: { '--c': Core.languageColor(language) }, 'aria-hidden': 'true' });
 
-  const profileBioEl = $('#profile-bio');
-  if (profileBioEl) {
-    if (currentProfileInfo && currentProfileInfo.bio) {
-      profileBioEl.textContent = currentProfileInfo.bio;
-      profileBioEl.style.display = 'block';
-    } else if (currentProfileInfo && currentProfileInfo.company) {
-      profileBioEl.textContent = `🏢 ${currentProfileInfo.company}`;
-      profileBioEl.style.display = 'block';
-    } else {
-      profileBioEl.textContent = '';
-      profileBioEl.style.display = 'none';
-    }
-  }
-
-  const btnVisit = $('#btn-visit-profile');
-  if (btnVisit) {
-    btnVisit.href = `https://github.com/${currentUsername}`;
-  }
-
-  const avatarWrapper = $('#profile-avatar-wrapper');
-  if (avatarWrapper) {
-    const avatarUrl = (currentProfileInfo && currentProfileInfo.avatar_url) || (allRepos.length > 0 && allRepos[0].owner && allRepos[0].owner.avatar_url);
-    if (avatarUrl) {
-      avatarWrapper.innerHTML = `<img src="${avatarUrl}" alt="${currentUsername}">`;
-    } else {
-      avatarWrapper.innerHTML = `<div class="profile-avatar-fallback">👤</div>`;
-    }
-  }
+function badges(repo) {
+  const list = [
+    repo.private && ['lock', 'Private'],
+    repo.archived && ['archive', 'Archived'],
+    repo.fork && ['fork', 'Fork'],
+    repo.is_template && ['template', 'Template'],
+    !Core.same(repo.owner.login, shown.login) && [repo.owner.type === 'Organization' ? 'org' : 'person', repo.owner.login],
+  ];
+  return list.filter(Boolean).flatMap(([name, label]) => [' ', h('span', { class: 'badge' }, icon(name), label)]);
 }
 
-async function changeProfile(newInput) {
-  const clean = extractUsername(newInput);
-  if (!clean) {
-    showToast('⚠️ Please enter a valid GitHub profile URL or username');
-    return;
-  }
-
-  if (clean.toLowerCase() === currentUsername.toLowerCase() && isLoaded) {
-    showToast(`Already showing profile for @${clean}`);
-    return;
-  }
-
-  currentUsername = clean;
-
-  // Sync URL search params ?user=username for shareability
-  const url = new URL(window.location.href);
-  url.searchParams.set('user', clean);
-  window.history.replaceState({}, '', url.toString());
-
-  treeCache = {};
-  navigate('#/');
-  showToast(`Organizing repositories for @${clean}...`);
-  await loadRepos();
+// Language, stars and last push, as small text
+function facts(repo) {
+  const pushed = repo.pushed_at || repo.updated_at;
+  return h('div', { class: 'facts' },
+    h('span', null, repo.language && [dot(repo.language), repo.language]),
+    h('span', null, repo.stargazers_count > 0 && [icon('star'), repo.stargazers_count.toLocaleString('en'), h('span', { class: 'unseen' }, repo.stargazers_count === 1 ? ' star' : ' stars')]),
+    h('time', { datetime: pushed, title: `Last push: ${longDate(pushed)}` }, Core.timeAgo(pushed)));
 }
 
-function bindProfileEvents() {
-  $$('.profile-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const user = chip.getAttribute('data-user');
-      closeSearchModal();
-      changeProfile(user);
-    });
+function outside(repo, look = '') {
+  const link = Core.linkOf(repo);
+  return link && h('a', { class: `button ${look}`, href: link.url, ...newTab }, icon(link.label.startsWith('Download') ? 'download' : 'out'), link.label);
+}
+
+// One button folds and unfolds a list. It names what the next click does.
+const foldLabel = isOpen => isOpen ? 'Collapse all' : 'Expand all';
+
+function sortField(redraw) {
+  const options = [['pushed', 'Last push'], ['name', 'Name'], ['stars', 'Stars']];
+  return h('label', { class: 'sort' }, 'Sort by',
+    h('select', { onchange: event => { sortBy = event.target.value; redraw(); } },
+      options.map(([value, label]) => h('option', { value, selected: value === sortBy }, label))));
+}
+
+function crumbs(links, here) {
+  return h('nav', { class: 'crumbs', 'aria-label': 'Breadcrumb' },
+    h('ol', null,
+      links.map(([label, href]) => h('li', null, h('a', { href }, label))),
+      h('li', { 'aria-current': 'page' }, wrapping(here))));
+}
+
+// ===== Page: home =====
+function homePage() {
+  const { login, profile, repos, groups } = shown;
+  const secret = repos.filter(r => r.private).length;
+  const stars = repos.reduce((sum, r) => sum + r.stargazers_count, 0);
+  const about = profile.bio || profile.company;
+  const you = tokenOwner.login;
+
+  const head = h('header', { class: 'profile' },
+    profile.avatar_url ? h('img', { class: 'avatar', src: profile.avatar_url, alt: '', width: 72, height: 72 }) : h('span', { class: 'avatar' }, icon('person')),
+    h('div', null,
+      h('h1', { tabindex: '-1' }, profile.name || login),
+      about && h('p', { class: 'about' }, about),
+      h('p', { class: 'totals' },
+        h('span', null, `@${login}`),
+        h('span', null, repositories(repos.length)),
+        secret > 0 && h('span', null, `${secret} private`),
+        stars > 0 && h('span', null, Core.count(stars, 'star')))),
+    h('div', { class: 'actions' },
+      you && !Core.same(you, login) && h('a', { class: 'button', ...profileLink(you) }, icon('person'), 'My repositories'),
+      h('a', { class: 'button', href: `https://github.com/${login}`, ...newTab }, icon('github'), 'GitHub profile'),
+      h('button', { class: 'button', type: 'button', onclick: openSearch }, icon('search'), 'Open another profile')));
+
+  if (!repos.length) {
+    return { title: `@${login}`, content: [head, notice({ title: `@${login} has no public repositories`, text: 'When there are some, they show up here in folders.', isEmpty: true }, 'h2')] };
+  }
+
+  const list = h('div', { class: 'list' });
+  const anyOpen = () => Boolean(list.querySelector('details[open]'));
+  const fold = button('', () => {
+    const open = !anyOpen();
+    for (const details of list.children) details.open = open;
+  }, 'fold');
+  const nameFold = () => { fold.textContent = foldLabel(anyOpen()); };
+  list.addEventListener('toggle', nameFold, true); // "toggle" does not bubble
+  function drawList() {
+    list.replaceChildren(...[...groups].map(([name, all]) => folderList(name, all)));
+    nameFold();
+  }
+  drawList();
+
+  const content = [
+    head,
+    h('nav', { class: 'shelf', 'aria-label': 'Folders by language' }, [...groups].map(([name, all]) => folder(name, all))),
+    h('section', { 'aria-labelledby': 'all' },
+      h('div', { class: 'section-head' },
+        h('h2', { id: 'all' }, 'All repositories'),
+        h('div', { class: 'tools' }, sortField(drawList), fold)),
+      profile.public_repos > repos.length && repos.length >= Core.MAX_REPOS
+        && h('p', { class: 'soft' }, `Shown are the ${repos.length.toLocaleString('en')} with the latest pushes, out of ${profile.public_repos.toLocaleString('en')}.`),
+      list),
+  ];
+  return { title: `${profile.name || login} (@${login})`, content };
+}
+
+// A real folder: the repositories pushed last stick out of it on sheets of paper
+function folder(name, repos) {
+  const sheets = Core.sortRepos(repos, 'pushed').slice(0, 3).reverse();
+  return h('a', { class: 'folder', href: Core.categoryHash(name), style: colors(name) },
+    h('span', { class: 'folder-back', 'aria-hidden': 'true' },
+      sheets.map((r, i) => h('span', { class: 'sheet', style: { '--i': i + 3 - sheets.length } }, r.name))),
+    h('span', { class: 'folder-front' },
+      h('strong', null, name),
+      h('span', null, repositories(repos.length))));
+}
+
+function folderList(name, repos) {
+  const remember = event => event.target.open ? closedFolders.delete(name) : closedFolders.add(name);
+  return h('details', { open: !closedFolders.has(name), ontoggle: remember, style: colors(name) },
+    h('summary', null, icon('chevron'), h('span', { class: 'mini-folder' }, icon('folder')), h('h3', null, name), h('span', { class: 'soft' }, repos.length)),
+    h('ul', null, Core.sortRepos(repos, sortBy).map(repo =>
+      h('li', { class: 'row' },
+        h('div', { class: 'row-name' }, h('a', { class: 'cover', href: Core.repoHash(repo, shown.login) }, wrapping(repo.name)), badges(repo)),
+        h('p', null, repo.description),
+        facts(repo),
+        h('div', { class: 'row-link' }, outside(repo, 'small'))))));
+}
+
+// ===== Page: one folder =====
+function categoryPage(route, filterText) {
+  const { login, groups } = shown;
+  const category = Core.findFolder(groups, route.category);
+  if (!category) {
+    return {
+      title: 'Folder not found',
+      content: [crumbs([[`@${login}`, homeHash]], 'Not found'),
+        notice({ title: `@${login} has no folder “${route.category}”`, text: 'A folder shows up as soon as one repository belongs in it.', actions: [['Show all folders', () => { location.hash = homeHash; }]] })],
+    };
+  }
+
+  const repos = groups.get(category);
+  const languages = Core.languagesIn(repos);
+  const cards = h('ul', { class: 'cards' });
+  const many = h('p', { class: 'soft', role: 'status' });
+  const none = h('p', { class: 'soft' });
+  const filter = h('input', { type: 'search', placeholder: `Filter ${category}`, 'aria-label': `Filter ${category}`, spellcheck: 'false', autocomplete: 'off', oninput: drawCards });
+  filter.value = filterText;
+
+  function drawCards() {
+    const term = filter.value.trim();
+    const matches = term ? Core.searchRepos(repos, term) : repos;
+    cards.replaceChildren(...Core.sortRepos(matches, sortBy).map(card));
+    many.textContent = (term ? `${matches.length.toLocaleString('en')} of ` : '') + repositories(repos.length);
+    none.textContent = matches.length ? '' : `Nothing in this folder matches “${term}”.`;
+  }
+  drawCards();
+
+  const content = [
+    crumbs([[`@${login}`, homeHash]], category),
+    h('nav', { class: 'tabs', 'aria-label': 'Folders by language', style: colors(category) },
+      [...groups].map(([name, all]) =>
+        h('a', { class: 'tab', href: Core.categoryHash(name), style: colors(name), 'aria-current': name === category && 'page' }, name, h('span', null, all.length)))),
+    h('div', { class: 'section-head' },
+      h('div', null,
+        h('h1', { tabindex: '-1' }, category),
+        many),
+      h('div', { class: 'tools' }, filter, sortField(drawCards))),
+    languages.length > 1 && h('div', { class: 'share' },
+      h('div', { class: 'share-bar', 'aria-hidden': 'true' }, languages.map(([name, n]) => h('span', { style: { '--c': Core.languageColor(name), 'flex-grow': n } }))),
+      h('ul', null, languages.map(([name, n]) => h('li', null, dot(name), name, h('strong', null, n))))),
+    none,
+    cards,
+  ];
+  return { title: `${category} by @${login}`, content };
+}
+
+function card(repo) {
+  return h('li', { class: 'card' },
+    h('div', { class: 'card-name' }, h('a', { class: 'cover', href: Core.repoHash(repo, shown.login) }, wrapping(repo.name)), badges(repo)),
+    h('p', null, repo.description || h('span', { class: 'soft' }, 'No description')),
+    h('div', { class: 'card-foot' }, facts(repo), outside(repo, 'small')));
+}
+
+// ===== Page: one repository =====
+function repoPage(route, filterText) {
+  const { login, groups } = shown;
+  const { repo, problem } = lookUp(route);
+  if (!repo) return noRepoPage(route, problem);
+
+  const category = Core.categoryOf(repo);
+  const main = outside(repo, 'main');
+  const zip = h('a', { class: 'button', href: Core.zipUrl(repo), ...newTab }, icon('download'), 'Source code (ZIP)');
+  const actions = h('div', { class: 'actions' },
+    main,
+    h('a', { class: `button ${main ? '' : 'main'}`, href: repo.html_url, ...newTab }, icon('github'), 'Open on GitHub'),
+    zip);
+
+  const files = h('section', { class: 'files', 'aria-label': 'Files' }, h('p', { class: 'files-wait soft' }, 'Loading the file list…'));
+  filesOf(repo).then(list => {
+    if (!files.isConnected) return; // another page is open by now
+    if (!list.drawn) {
+      list.drawn = fileList(repo, list, filterText);
+      say(filesIn(list));
+    }
+    files.replaceChildren(...list.drawn); // with the folders as they were left
+    // GitHub says "has pages" also for repositories whose address leads nowhere. The files show whether there is a start page.
+    if (!main && repo.has_pages && Core.hasLandingPage(list.entries.map(e => e.path))) {
+      actions.append(h('a', { class: 'button', href: Core.pagesUrl(repo), ...newTab }, icon('out'), 'GitHub Pages'));
+    }
+  }, problem => {
+    if (!files.isConnected) return;
+    const details = explain(problem, '', () => draw());
+    files.replaceChildren(notice(details, 'h2'));
+    say(details.title);
+    if (problem.kind === 'empty') zip.remove(); // there is nothing to download
   });
+
+  const content = [
+    crumbs([[`@${login}`, homeHash], ...(groups.has(category) ? [[category, Core.categoryHash(category)]] : [])], repo.name),
+    h('header', { class: 'repo-head' },
+      h('div', null,
+        h('h1', { tabindex: '-1' }, wrapping(repo.name), badges(repo)),
+        repo.description && h('p', null, repo.description)),
+      actions),
+    h('div', { class: 'repo-body' }, files, repoFacts(repo)),
+  ];
+  return { title: `${repo.name} by @${repo.owner.login}`, content };
 }
 
-// ===== Load Repos =====
-async function loadRepos() {
-  showLoadingState();
-  const refreshBtn = $('#btn-refresh');
-  refreshBtn.classList.add('spinning');
-  isLoaded = false;
-  updateProfileUI();
-
-  try {
-    const [reposData] = await Promise.all([
-      fetchAllRepos(),
-      fetchUserProfileData()
-    ]);
-    allRepos = reposData;
-    categorizedRepos = categorizeRepos(allRepos);
-    isLoaded = true;
-
-    updateProfileUI();
-    renderStatsBar();
-    renderPage();
-  } catch (err) {
-    $('#page-container').innerHTML = `
-      <div class="error-state">
-        <div class="error-icon">⚠️</div>
-        <div class="error-message">${escapeHtml(err.message)}</div>
-        <div class="error-hint">Check your internet connection or verify the GitHub username</div>
-      </div>
-    `;
-  } finally {
-    refreshBtn.classList.remove('spinning');
+// While GitHub is asked for a repository that is not in the list, and when there is none
+function noRepoPage(route, problem) {
+  const page = (title, here, content) => ({ title, content: [crumbs([[`@${shown.login}`, homeHash]], here), content] });
+  if (!problem) {
+    return page(route.name, route.name, h('header', { class: 'repo-head' },
+      h('div', null, h('h1', { tabindex: '-1' }, wrapping(route.name)), h('p', { class: 'soft' }, 'Looking for this repository…'))));
   }
-}
-
-// ===== Search Dialog Modal =====
-function openSearchModal() {
-  const modal = $('#search-modal');
-  if (!modal) return;
-  modal.classList.add('visible');
-  const input = $('#dialog-search-input');
-  if (input) {
-    input.value = '';
-    input.focus();
-    renderSearchResults('');
+  if (problem.kind !== 'not-found') {
+    const details = explain(problem, '', () => { strays.clear(); draw(); });
+    return page(details.title, route.name, notice(details));
   }
+  return page('Repository not found', 'Not found', notice({
+    title: `“${route.name}” is not in this list`,
+    text: getToken() ? 'It may have been renamed, deleted or made private.' : 'It may have been renamed or deleted. A private repository needs a token.',
+    actions: [['Show all repositories', () => { location.hash = homeHash; }]],
+  }));
 }
 
-function closeSearchModal() {
-  const modal = $('#search-modal');
-  if (modal) modal.classList.remove('visible');
+function repoFacts(repo) {
+  const license = repo.license && (repo.license.spdx_id === 'NOASSERTION' ? 'Own terms' : repo.license.spdx_id);
+  const list = [
+    ['Language', repo.language && [dot(repo.language), repo.language]],
+    ['Last push', repo.pushed_at && h('time', { datetime: repo.pushed_at, title: longDate(repo.pushed_at) }, Core.timeAgo(repo.pushed_at))],
+    ['Created', repo.created_at && longDate(repo.created_at)],
+    ['Stars', repo.stargazers_count.toLocaleString('en')],
+    ['Forks', repo.forks_count.toLocaleString('en')],
+    ['License', license],
+    ['Size', repo.size > 0 && Core.formatSize(repo.size * 1024)],
+    ['Branch', h('code', null, repo.default_branch)],
+  ];
+  return h('aside', { class: 'about-repo', 'aria-label': 'About this repository' },
+    h('dl', null, list.filter(([, value]) => value).map(([label, value]) => h('div', null, h('dt', null, label), h('dd', null, value)))),
+    repo.topics && repo.topics.length > 0 && h('ul', { class: 'topics', 'aria-label': 'Topics' }, repo.topics.map(topic => h('li', null, topic))));
 }
 
-function renderSearchResults(term) {
-  const resultsContainer = $('#search-modal-results');
-  if (!resultsContainer) return;
+// ===== File list =====
+// A folder's rows are made when it is first opened. The list for Linux has 71,000 entries: all at once would freeze
+// the browser.
+function fileList(repo, list, filterText) {
+  const root = Core.buildTree(list.entries);
+  const hasFolders = list.entries.some(e => e.type === 'tree');
+  const folders = new Map(); // row -> { node, level, group }
+  const rows = new Map();    // path of a folder -> its row
 
-  const cleanTerm = term.trim().toLowerCase();
-  let html = '';
-
-  // Check if query looks like a potential username or URL
-  const potentialUser = extractUsername(cleanTerm);
-  if (potentialUser && potentialUser.length >= 2 && potentialUser !== currentUsername.toLowerCase()) {
-    html += `
-      <div class="profile-switch-action-card" id="btn-modal-switch-user" data-user="${escapeHtml(potentialUser)}">
-        <div class="profile-switch-info">
-          <span class="profile-switch-icon">👤</span>
-          <div>
-            <div class="profile-switch-title">Organize GitHub Profile for <strong>@${escapeHtml(potentialUser)}</strong></div>
-            <div class="profile-switch-sub">Click to load and organize @${escapeHtml(potentialUser)}'s repositories</div>
-          </div>
-        </div>
-        <button class="btn btn-primary btn-sm">Organize →</button>
-      </div>
-    `;
+  function item(node, level) {
+    const isFolder = node.children.length > 0 || Boolean(node.missing);
+    const url = Core.githubUrl(repo, node.path, node.type);
+    const symbol = { commit: 'submodule', tree: 'folder' }[node.type] || 'file';
+    const look = h('span', { class: 'leaf-icon', style: symbol === 'file' && { '--c': Core.fileColor(node.name) } }, icon(symbol));
+    const detail = { blob: Core.formatSize(node.size), commit: 'submodule' }[node.type];
+    const row = h('li', { role: 'treeitem', tabindex: '-1', 'aria-level': level, 'aria-label': [node.name, detail].filter(Boolean).join(', '), 'aria-expanded': isFolder && 'false' },
+      h('div', { class: 'leaf' },
+        isFolder ? icon('chevron') : h('span', { class: 'no-chevron' }),
+        look,
+        isFolder ? h('span', { class: 'leaf-name' }, wrapping(node.name)) : h('a', { class: 'leaf-name', href: url, tabindex: '-1', ...newTab }, wrapping(node.name)),
+        isFolder && h('a', { class: 'leaf-out', href: url, tabindex: '-1', title: 'Open this folder on GitHub', 'aria-label': `Open ${node.name} on GitHub`, ...newTab }, icon('out')),
+        detail && h('span', { class: 'leaf-size' }, detail)));
+    if (isFolder) {
+      folders.set(row, { node, level, group: null });
+      rows.set(node.path, row);
+    }
+    return row;
   }
 
-  if (!cleanTerm) {
-    if (!html) {
-      resultsContainer.innerHTML = `<div class="search-modal-hint">Search repositories or type any GitHub profile username / URL...</div>`;
-      return;
+  // Puts the entries of a folder into its list, 1,000 at a time
+  function fill(group, nodes, level, from = 0) {
+    const rest = nodes.length - from - ROWS_AT_ONCE;
+    for (const node of nodes.slice(from, from + ROWS_AT_ONCE)) group.append(item(Core.compact(node), level));
+    if (rest > 0) {
+      const more = h('li', { role: 'treeitem', tabindex: '-1', 'aria-level': level, class: 'more' }, h('div', { class: 'leaf' }, h('span', { class: 'leaf-name' }, `Show more (${rest.toLocaleString('en')} left)`)));
+      folders.set(more, {
+        more: () => {
+          const last = more.previousElementSibling;
+          more.remove();
+          fill(group, nodes, level, from + ROWS_AT_ONCE);
+          moveTo(last.nextElementSibling);
+        },
+      });
+      group.append(more);
     }
   }
 
-  const matches = allRepos.filter(repo => {
-    if (!cleanTerm) return false;
-    const name = (repo.name || '').toLowerCase();
-    const desc = (repo.description || '').toLowerCase();
-    const lang = (repo.language || '').toLowerCase();
-    return name.includes(cleanTerm) || desc.includes(cleanTerm) || lang.includes(cleanTerm);
-  });
-
-  if (matches.length === 0 && cleanTerm && !html) {
-    resultsContainer.innerHTML = `
-      <div class="empty-state" style="padding: 30px 20px;">
-        <div class="empty-state-icon">🔍</div>
-        <div class="empty-state-text">No repositories match "${escapeHtml(term)}"</div>
-        <div class="empty-state-hint">Type a profile username (e.g. cathrynlavery) to organize their GitHub profile</div>
-      </div>
-    `;
-    return;
+  // A folder that was missing in GitHub's list. What comes back also joins the list, for "Find a file".
+  async function fetchMissing(node) {
+    const { entries } = await askFiles(repo, node.missing);
+    const inside = entries.map(entry => ({ ...entry, path: `${node.path}/${entry.path}` }));
+    list.entries = list.entries.map(entry => entry.path === node.path ? { ...entry, missing: undefined } : entry).concat(inside);
+    node.children = Core.buildTree(inside, node.path).children;
+    node.missing = undefined;
+    drawFound();
   }
 
-  matches.forEach(repo => {
-    let repoCat = 'Other Projects';
-    for (const [catName, repos] of Object.entries(categorizedRepos)) {
-      if (repos.find(r => r.name === repo.name)) {
-        repoCat = catName;
-        break;
+  async function setOpen(row, open) {
+    const entry = folders.get(row);
+    if (open && entry.node.missing) {
+      if (row.hasAttribute('aria-busy')) return;
+      row.setAttribute('aria-busy', 'true');
+      try {
+        await fetchMissing(entry.node);
+      } catch (problem) {
+        const { title, text } = explain(problem);
+        toast(`${title}. ${text}`);
+        return;
+      } finally {
+        row.removeAttribute('aria-busy');
       }
     }
-    const catDef = CATEGORIES[repoCat];
-
-    html += `
-      <div class="search-result-card" data-repo="${escapeHtml(repo.name)}">
-        <div class="search-result-header">
-          <div class="search-result-title">
-            <span>${icons.repo}</span>
-            <span>${escapeHtml(repo.name)}</span>
-          </div>
-          <span class="badge ${repo.private ? 'badge-private' : 'badge-public'}">
-            ${repo.private ? '🔒 Private' : 'Public'}
-          </span>
-        </div>
-        ${repo.description ? `<div class="search-result-desc">${escapeHtml(repo.description)}</div>` : ''}
-        <div class="search-result-meta">
-          ${repo.language ? `<span><span style="background: ${getLanguageColor(repo.language)}; width: 10px; height: 10px; border-radius: 50%; display: inline-block;"></span> ${repo.language}</span>` : ''}
-          <span>⭐ ${repo.stargazers_count || 0}</span>
-          <span class="search-result-cat">${catDef ? catDef.icon : '📁'} ${repoCat}</span>
-        </div>
-      </div>
-    `;
-  });
-
-  resultsContainer.innerHTML = html;
-
-  const switchUserCard = $('#btn-modal-switch-user');
-  if (switchUserCard) {
-    switchUserCard.addEventListener('click', () => {
-      const user = switchUserCard.dataset.user;
-      closeSearchModal();
-      changeProfile(user);
-    });
+    if (open && !entry.group) {
+      entry.group = h('ul', { role: 'group' });
+      fill(entry.group, entry.node.children, entry.level + 1);
+      row.append(entry.group);
+    }
+    if (!open && entry.group?.querySelector('[tabindex="0"]')) setStop(row);
+    if (entry.group) entry.group.hidden = !open;
+    row.setAttribute('aria-expanded', open);
+    fold.textContent = foldLabel(anyOpen());
   }
 
-  $$('.search-result-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const repoName = card.dataset.repo;
-      closeSearchModal();
-      navigate(`#/repo/${encodeURIComponent(repoName)}`);
-    });
+  function openAll(limit) {
+    const { folders: nodes, all } = Core.foldersToOpen(root, limit);
+    for (const node of nodes) for (let row = rows.get(node.path); row; row = parentOf(row)) setOpen(row, true);
+    return all;
+  }
+
+  function closeAll() {
+    for (const [row, entry] of folders) if (entry.group) setOpen(row, false);
+  }
+
+  // A folder inside a closed one is out of sight, so only the first level counts
+  const anyOpen = () => Boolean(view.querySelector(':scope > [aria-expanded="true"]'));
+  const fold = button(foldLabel(false), () => {
+    if (anyOpen()) closeAll();
+    else if (!openAll(MOST_ROWS)) toast('This repository is too large to open everything. The largest folders stay closed.');
+  }, 'small fold');
+  fold.hidden = !hasFolders;
+
+  function activate(row) {
+    const entry = folders.get(row);
+    if (!entry) row.querySelector('a').click();
+    else if (entry.more) entry.more();
+    else setOpen(row, !isOpen(row));
+  }
+
+  // Moving with the arrow keys, as in a file manager
+  const isOpen = row => row.getAttribute('aria-expanded') === 'true';
+  const parentOf = row => row.parentElement.closest('[role=treeitem]');
+  const lastInside = row => isOpen(row) ? lastInside(folders.get(row).group.lastElementChild) : row;
+  const before = row => row.previousElementSibling ? lastInside(row.previousElementSibling) : parentOf(row);
+  function after(row) {
+    if (isOpen(row)) return folders.get(row).group.firstElementChild;
+    while (row && !row.nextElementSibling) row = parentOf(row);
+    return row && row.nextElementSibling;
+  }
+  // The Tab key stops at one row only, the one used last, and at the link of that row if it is a folder
+  function setStop(row) {
+    for (const old of view.querySelectorAll('[tabindex="0"]')) old.setAttribute('tabindex', '-1');
+    row.setAttribute('tabindex', '0');
+    row.querySelector(':scope > .leaf > .leaf-out')?.setAttribute('tabindex', '0');
+  }
+  function moveTo(row) {
+    if (!row) return;
+    setStop(row);
+    row.focus({ preventScroll: true });
+    row.firstElementChild.scrollIntoView({ block: 'nearest' }); // the row alone: an open folder may be taller than the window
+  }
+
+  const view = h('ul', {
+    class: 'tree', role: 'tree', 'aria-label': `Files of ${repo.name}`,
+    onclick: event => {
+      const row = event.target.closest('[role=treeitem]');
+      if (!row || event.target.closest('a')) return;
+      moveTo(row);
+      activate(row);
+    },
+    onkeydown: event => {
+      const row = event.target.closest('[role=treeitem]');
+      if (!row || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target !== row && /^(Enter| )$/.test(event.key)) return; // on a link these belong to the browser
+      const step = {
+        ArrowDown: () => moveTo(after(row)),
+        ArrowUp: () => moveTo(before(row)),
+        ArrowRight: () => isOpen(row) ? moveTo(after(row)) : folders.get(row)?.node && setOpen(row, true),
+        ArrowLeft: () => isOpen(row) ? setOpen(row, false) : moveTo(parentOf(row)),
+        Home: () => moveTo(view.firstElementChild),
+        End: () => moveTo(lastInside(view.lastElementChild)),
+        Enter: () => activate(row),
+        ' ': () => activate(row),
+      }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      step();
+    },
+  });
+  fill(view, root.children, 1);
+  if (view.firstElementChild) setStop(view.firstElementChild);
+  if (list.entries.length <= SMALL_TREE) openAll(SMALL_TREE);
+
+  // Filter: a plain list of matching files with their whole path
+  const found = h('ul', { class: 'found', hidden: true });
+  const status = h('p', { class: 'files-count', role: 'status' });
+
+  function drawFound() {
+    const term = filter.value.trim();
+    const { shown: matches, total: n } = term ? Core.filterFiles(list.entries, term) : { shown: [], total: 0 };
+    found.replaceChildren(...matches.map(entry => {
+      const cut = entry.path.lastIndexOf('/') + 1;
+      return h('li', null, h('a', { class: 'leaf', href: Core.githubUrl(repo, entry.path, entry.type), ...newTab },
+        h('span', { class: 'leaf-icon', style: { '--c': Core.fileColor(entry.path.slice(cut)) } }, icon(entry.type === 'blob' ? 'file' : 'submodule')),
+        h('span', { class: 'leaf-name' }, h('span', { class: 'soft' }, entry.path.slice(0, cut)), entry.path.slice(cut))));
+    }));
+    view.hidden = Boolean(term);
+    found.hidden = !term;
+    fold.hidden = Boolean(term) || !hasFolders;
+    status.textContent = !term ? filesIn(list) : n > matches.length ? `First ${matches.length} of ${Core.count(n, 'match', 'matches')}` : n ? Core.count(n, 'match', 'matches') : 'No file matches';
+  }
+  const filter = h('input', { type: 'search', placeholder: 'Find a file', 'aria-label': 'Find a file', spellcheck: 'false', autocomplete: 'off', oninput: drawFound });
+  filter.value = filterText;
+  drawFound();
+
+  return [
+    h('div', { class: 'files-head' }, status, fold, filter),
+    list.cut && h('p', { class: 'files-note' }, icon('alert'), 'This repository is too large for one list. Some folders load when you open them, and “Find a file” looks through what is loaded.'),
+    view,
+    found,
+  ].filter(Boolean);
+}
+
+// ===== Page: loading and problems =====
+function waitingPage() {
+  const block = (name, n) => Array.from({ length: n }, () => h('span', { class: name }));
+  return {
+    title: `@${shown.login}`,
+    content: [
+      h('h1', { class: 'unseen', tabindex: '-1' }, `Loading @${shown.login}`),
+      h('div', { class: 'waiting', 'aria-hidden': 'true' },
+        h('div', { class: 'profile' }, h('span', { class: 'avatar' }), h('div', null, h('span', { class: 'bone wide' }), h('span', { class: 'bone' }))),
+        h('div', { class: 'shelf' }, block('folder', 5)),
+        h('div', { class: 'list' }, block('bone row', 6))),
+    ],
+  };
+}
+
+function problemPage() {
+  const details = explain(shown.problem, shown.login);
+  return { title: details.title, content: [notice(details)] };
+}
+
+// ===== Drawing and addresses =====
+const PAGES = { home: homePage, category: categoryPage, repo: repoPage };
+
+// Where someone is on the page: how far it is scrolled, what has the focus, and the text in the filter. Drawing makes
+// new elements, so the one with the focus is found again by its link or its words.
+function nameOf(element) {
+  const link = element.closest('a') || element.querySelector('a');
+  return element.localName + (link?.getAttribute('href') || element.getAttribute('aria-label') || element.textContent);
+}
+const placeNow = () => ({
+  top: scrollY,
+  focus: $('#main').contains(document.activeElement) ? nameOf(document.activeElement) : '',
+  filter: $('#main input[type="search"]')?.value || '',
+});
+
+function draw(place = placeNow()) {
+  const route = Core.parseRoute(location.hash);
+  const { title, content } = shown.problem ? problemPage() : shown.repos ? PAGES[route.page](route, place.filter) : waitingPage();
+  $('#main').replaceChildren(...content.filter(Boolean));
+  document.title = `${title} | Repository Organizer`;
+  const tab = $('.tab[aria-current]');
+  if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - (tab.parentElement.clientWidth - tab.offsetWidth) / 2;
+
+  // Only after this function a file list that is already known joins the page and gives it its full height
+  queueMicrotask(() => {
+    scrollTo(0, place.top);
+    if (!place.focus) return;
+    const all = [...$('#main').querySelectorAll('a, button, input, select, summary, [tabindex]')];
+    (all.find(element => nameOf(element) === place.focus) || $('#main h1'))?.focus({ preventScroll: true });
   });
 }
 
-// ===== Init =====
-function init() {
-  updateTokenStatus();
-  bindProfileEvents();
+// What cannot be a name stays as it is. Then the page says that there is no such profile.
+function userIn(query) {
+  const values = new URLSearchParams(query);
+  const text = (values.get('user') || values.get('profile') || '').trim();
+  return Core.parseProfileInput(text) || text;
+}
 
-  const searchBtn = $('#btn-search');
-  if (searchBtn) searchBtn.addEventListener('click', openSearchModal);
+// The default profile has no name in its address. Everyone else gets ?user=NAME, which can be shared.
+const profileLink = (login, hash = homeHash) => ({
+  href: `${location.pathname}${Core.same(login, DEFAULT_USER) ? '' : `?user=${encodeURIComponent(login)}`}${hash}`,
+  'data-profile': login,
+});
 
-  const searchModal = $('#search-modal');
-  if (searchModal) {
-    searchModal.addEventListener('click', (e) => {
-      if (e.target === searchModal) closeSearchModal();
+function openAddress(address) {
+  if (new URL(address, location.href).href === location.href) return;
+  history.pushState(null, '', address);
+  followAddress();
+}
+
+// Back and Forward return to the same place on the page
+history.scrollRestoration = 'manual';
+const places = new Map(); // history entry -> place
+let entryNow = 0;
+
+let address = '';
+function followAddress() {
+  if (location.href === address) return;
+  const first = !address;
+  if (!first) document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+  // ".../#/?user=NAME" is an easy mistake. The name belongs before the "#", or the next click loses it.
+  const [page, query] = location.hash.split('?');
+  if (userIn(query)) history.replaceState(history.state, '', `${location.pathname}?user=${encodeURIComponent(userIn(query))}${page}`);
+  address = location.href;
+  places.set(entryNow, placeNow()); // nothing is drawn yet, so this is still the page being left
+  if (!history.state?.id) history.replaceState({ id: Date.now() }, '');
+  entryNow = history.state.id;
+
+  const login = userIn(location.search) || DEFAULT_USER;
+  if (!shown || !Core.same(login, shown.login)) {
+    const key = login.toLowerCase();
+    if (!entries.has(key)) entries.set(key, { login });
+    shown = entries.get(key);
+    shown.problem = null; // a new visit is a new try
+  }
+  const place = places.get(entryNow) || { top: 0, focus: '', filter: '' };
+  draw({ ...place, focus: place.focus || (first ? '' : 'h1') });
+  showBusy();
+  if (!shown.repos && !shown.problem) load(shown);
+}
+
+function reload() {
+  if (shown.repos) return load(shown, true);
+  shown.problem = null;
+  draw();
+  return load(shown);
+}
+
+// After a change of the token everything has to be asked again
+function startOver() {
+  entries.clear();
+  fileLists.clear();
+  strays.clear();
+  shown = null;
+  address = '';
+  followAddress();
+}
+
+// ===== Search =====
+let activeOption = null;
+
+function openSearch() {
+  $('#search-input').value = '';
+  drawResults();
+  $('#search').showModal();
+  $('#search-input').focus();
+}
+
+function setActive(option) {
+  activeOption?.setAttribute('aria-selected', 'false');
+  activeOption = option || null;
+  activeOption?.setAttribute('aria-selected', 'true');
+  activeOption?.scrollIntoView({ block: 'nearest' });
+  if (activeOption) $('#search-input').setAttribute('aria-activedescendant', activeOption.id);
+  else $('#search-input').removeAttribute('aria-activedescendant');
+}
+
+function drawResults() {
+  const term = $('#search-input').value.trim();
+  const { login, repos, problem } = shown;
+  const matches = term ? Core.searchRepos(repos || [], term) : Core.sortRepos(repos || [], 'pushed').slice(0, 6);
+  const options = matches.slice(0, MOST_RESULTS).map(repo => h('a', { href: Core.repoHash(repo, login) },
+    h('span', { class: 'mini-folder', style: colors(Core.categoryOf(repo)) }, icon('folder')),
+    h('span', { class: 'option-name' }, wrapping(repo.name), badges(repo)),
+    h('span', { class: 'option-text' }, repo.description),
+    h('span', { class: 'soft' }, Core.categoryOf(repo))));
+
+  // A link or an @name says what to open, so it comes first. So does "owner/name", unless a repository in the list
+  // matches it: "html/css". A plain word may be a profile too, but comes last.
+  const other = (link, symbol, name, text) => h('a', link, icon(symbol), h('span', { class: 'option-name' }, wrapping(name)), h('span', { class: 'option-text' }, text));
+  const pasted = Core.parseRepoInput(term);
+  const user = Core.parseProfileInput(term);
+  const isAddress = /^@|github\.com[/:]/i.test(term) ? Boolean(pasted || user) : Boolean(pasted) && !matches.length;
+  const others = [];
+  if (pasted) others.push(other(profileLink(pasted.login, `#/repo/${encodeURIComponent(pasted.name)}`), 'github', `${pasted.login}/${pasted.name}`, 'Open this repository'));
+  if (user && (isAddress || !Core.same(user, login))) others.push(other(profileLink(user), 'person', `@${user}`, 'Open this GitHub profile'));
+  if (isAddress) options.unshift(...others);
+  else options.push(...others);
+
+  options.forEach((option, i) => {
+    option.id = `option-${i}`;
+    option.className = 'option';
+    option.tabIndex = -1;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+  });
+  $('#search-results').replaceChildren(...options);
+  $('#search-input').setAttribute('aria-expanded', options.length > 0);
+  $('#search-note').textContent = problem ? explain(problem, login).title
+    : !repos ? `The repositories of @${login} are still loading`
+    : !term ? (matches.length ? 'Pushed last' : '')
+    : matches.length > MOST_RESULTS ? `First ${MOST_RESULTS} of ${repositories(matches.length)}`
+    : matches.length ? repositories(matches.length)
+    : isAddress ? ''
+    : repos.length < Core.MAX_REPOS ? `No repository of @${login} matches “${term}”`
+    : `“${term}” is not among the ${repositories(repos.length)} of @${login} pushed last`;
+  setActive(repos || isAddress ? options[0] : null); // without a list, Enter must not open a stranger's profile
+}
+
+function searchKeys(event) {
+  const step = { ArrowDown: 'nextElementSibling', ArrowUp: 'previousElementSibling' }[event.key];
+  if (step) {
+    event.preventDefault();
+    const edge = event.key === 'ArrowDown' ? 'firstElementChild' : 'lastElementChild';
+    setActive(activeOption?.[step] || $('#search-results')[edge]);
+  } else if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    activeOption?.click();
+  }
+}
+
+// ===== Settings =====
+function openSettings() {
+  $('#token-form').reset();
+  $('#token-error').textContent = '';
+  $('#token-remember').checked = isRemembered();
+  drawTokenState();
+  $(`#mode input[value="${document.documentElement.dataset.mode}"]`).checked = true;
+  $('#settings').showModal();
+}
+
+function drawTokenState() {
+  const token = getToken();
+  const refused = refusedTokens.has(token);
+  const whose = tokenOwner.token === token && tokenOwner.login ? ` It belongs to @${tokenOwner.login}.` : '';
+  const left = requestsLeft ? ` ${requestsLeft.left.toLocaleString('en')} of ${requestsLeft.limit.toLocaleString('en')} requests are left this hour.` : '';
+  const state = !token ? 'No token is in use.'
+    : refused ? 'GitHub did not accept this token.'
+    : isRemembered() ? 'A token is remembered in this browser.' : 'A token is in use in this tab.';
+  $('#token-state').replaceChildren(icon(!token ? 'lock' : refused ? 'alert' : 'check'), h('span', null, state + whose + left));
+  $('#token-state').className = `token-state ${!token ? '' : refused ? 'problem' : 'good'}`;
+  $('#token-remove').hidden = !token;
+}
+
+// The tick counts at once for the token in use. With a new one in the field it waits for "Use token".
+function changeRemember(event) {
+  if (!getToken() || $('#token-input').value) return;
+  setToken(getToken(), event.target.checked);
+  drawTokenState();
+}
+
+// A token is tried out first, so a wrong one is never kept. An empty field tries the one in use.
+async function saveToken(event) {
+  event.preventDefault();
+  const before = getToken();
+  const token = $('#token-input').value.trim() || before;
+  const complain = message => {
+    $('#token-error').textContent = message;
+    $('#token-input').focus();
+  };
+  $('#token-error').textContent = '';
+  if (!token) return complain('Paste a token first.');
+  if (!/^[\x21-\x7e]+$/.test(token)) return complain('A token has no spaces or special letters. Copy it again from GitHub.');
+
+  const save = $('#token-save');
+  save.disabled = true;
+  save.textContent = 'Checking…';
+  try {
+    const { login } = (await ask('/user', { token })).data;
+    if (getToken() !== before) return; // removed or changed while GitHub was asked
+    if (!setToken(token, $('#token-remember').checked)) return complain('This browser does not let the page store anything, so the token cannot be used.');
+    tokenOwner = { token, login };
+    $('#settings').close();
+    toast(`The token works. It belongs to @${login}.`);
+    startOver();
+  } catch (problem) {
+    complain(problem.kind === 'bad-token' ? 'GitHub does not accept this token. Check that all of it was copied and that it has not expired.' : `Not checked. ${explain(problem).title}.`);
+  } finally {
+    save.disabled = false;
+    save.textContent = 'Use token';
+  }
+}
+
+function removeToken() {
+  setToken('');
+  tokenOwner = { token: '', login: '' };
+  $('#settings').close();
+  toast('Token removed. Only public repositories are shown.');
+  startOver();
+}
+
+// Another tab can remove or change a remembered token, also while this page waits behind the Back button
+function followToken() {
+  if (shown.token !== getToken()) startOver();
+}
+
+// ===== Start =====
+function start() {
+  $('#search-key').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
+  $('#search-profiles').append(...SUGGESTED_USERS.map(login => h('a', { class: 'chip', ...profileLink(login) }, `@${login}`)));
+
+  $('#open-search').addEventListener('click', openSearch);
+  $('#open-settings').addEventListener('click', openSettings);
+  $('#refresh').addEventListener('click', reload);
+  $('#skip').addEventListener('click', event => { event.preventDefault(); $('#main').focus(); });
+
+  $('#search-input').addEventListener('input', drawResults);
+  $('#search-input').addEventListener('keydown', searchKeys);
+  $('#search').addEventListener('click', event => { if (event.target.closest('a') && !event.ctrlKey && !event.metaKey) $('#search').close(); });
+
+  $('#token-form').addEventListener('submit', saveToken);
+  $('#token-remove').addEventListener('click', removeToken);
+  $('#token-remember').addEventListener('change', changeRemember);
+  addEventListener('storage', event => { if (event.key === TOKEN_KEY || event.key === null) followToken(); });
+  addEventListener('pageshow', event => { if (event.persisted) followToken(); });
+  $('#mode').addEventListener('change', event => Theme.set(event.target.value));
+
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('mousedown', event => {
+      const box = dialog.getBoundingClientRect();
+      const beside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+      if (event.target === dialog && beside) dialog.close();
     });
   }
 
-  const dialogInput = $('#dialog-search-input');
-  if (dialogInput) {
-    dialogInput.addEventListener('input', (e) => {
-      renderSearchResults(e.target.value);
-    });
-  }
-
-  $('#btn-settings').addEventListener('click', openSettings);
-  $('#btn-refresh').addEventListener('click', () => {
-    treeCache = {};
-    loadRepos();
+  // Links to another profile change the address without loading the page again
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[data-profile]');
+    if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openAddress(link.href);
   });
 
-  $('#btn-close-modal').addEventListener('click', closeSettings);
-  $('#btn-save-token').addEventListener('click', saveToken);
-  $('#btn-delete-token').addEventListener('click', deleteToken);
-
-  // Close modal on overlay click
-  $('#settings-modal').addEventListener('click', (e) => {
-    if (e.target === $('#settings-modal')) closeSettings();
-  });
-
-  // Global Keyboard shortcuts
-  document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      openSearchModal();
-    } else if (e.key === 'Escape') {
-      closeSearchModal();
-      closeSettings();
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if ($('#settings').open) $('#settings').close();
+      if (!$('#search').open) openSearch();
     }
   });
 
-  // Hash-based routing
-  window.addEventListener('hashchange', renderPage);
-
-  // Load repos
-  loadRepos();
+  addEventListener('popstate', followAddress);
+  addEventListener('hashchange', followAddress);
+  followAddress();
 }
 
-document.addEventListener('DOMContentLoaded', init);
+start();

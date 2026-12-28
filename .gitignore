@@ -1,0 +1,14 @@
+# Left behind by computers and editors
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Never for the public
+.env
+.env.*
+*.key
+*.pem
+*.log
+node_modules/

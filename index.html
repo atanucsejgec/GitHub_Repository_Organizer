@@ -1,142 +1,153 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mode="dark">
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description"
-    content="Browse and organize GitHub repositories by language and project type with an interactive file manager interface.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Second lock on the door: no foreign script can run here, and the page can talk to nobody but GitHub's API.
+       "file:" is for a copy opened from disk, where Firefox does not count the files beside this one as 'self'. -->
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; img-src 'self' file: https://avatars.githubusercontent.com; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
   <title>GitHub Repository Organizer</title>
-  <link rel="icon"
-    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📂</text></svg>">
+  <meta name="description"
+    content="Any GitHub profile as a desk of folders: repositories sorted by language, with search, file trees and direct links to websites and downloads.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="GitHub Repository Organizer">
+  <meta property="og:description" content="Every repository of a GitHub profile, sorted into one folder per language.">
+  <meta property="og:image" content="https://atanu.tech/GitHub_Repository_Organizer/docs/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#070a0f">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
 </head>
 
 <body>
+  <a class="skip" href="#/" id="skip">Skip to the content</a>
 
-  <!-- Animated Background -->
-  <div class="bg-glow"></div>
-
-  <!-- App -->
-  <div class="app">
-
-    <!-- Header -->
-    <header class="header" id="app-header">
-      <div class="header-left">
-        <a href="#/" class="logo-link" title="Home">
-          <div class="logo-icon">📂</div>
-        </a>
-        <div>
-          <div class="header-title">GitHub Repositories</div>
-          <div class="header-subtitle" id="header-subtitle">Repository Organizer for <strong id="header-user-display">atanucsejgec</strong></div>
-        </div>
-      </div>
-      <!-- Breadcrumb -->
-      <nav class="breadcrumb" id="breadcrumb"></nav>
-      <div class="header-actions">
-        <button class="btn-icon" id="btn-search" title="Search repositories (Ctrl+K)">
-          <svg viewBox="0 0 16 16" fill="currentColor" width="18" height="18">
-            <path
-              d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 1 1-1.06 1.06l-3.04-3.04ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z" />
-          </svg>
-        </button>
-        <button class="btn-icon btn-refresh" id="btn-refresh" title="Refresh repositories">
-          <svg viewBox="0 0 16 16" fill="currentColor" width="18" height="18">
-            <path
-              d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z" />
-          </svg>
-        </button>
-        <button class="btn-icon" id="btn-settings" title="Settings — GitHub Token">
-          <svg viewBox="0 0 16 16" fill="currentColor" width="18" height="18">
-            <path
-              d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.3.071l1.102-.303c.644-.176 1.392.021 1.82.63.25.354.395.744.477 1.13.083.386.142.79.177 1.186.076.869-.009 1.903-.497 2.593-.303.428-.893.623-1.537.448l-1.103-.303c-.066-.018-.176.002-.3.082a5.09 5.09 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.29-.614-1.458-1.26l-.29-1.106c-.017-.066-.078-.158-.211-.224a5.09 5.09 0 0 1-.668-.386c-.123-.08-.233-.1-.3-.082l-1.102.303c-.644.175-1.234-.02-1.537-.448-.488-.69-.573-1.724-.497-2.593.035-.396.094-.8.177-1.186.082-.386.228-.776.477-1.13.428-.609 1.176-.806 1.82-.63l1.103.303c.066.019.176-.002.299-.071.214-.143.437-.272.668-.386.133-.066.194-.158.212-.224L5.84 1.29c.17-.645.716-1.195 1.46-1.26A8.203 8.203 0 0 1 8 0ZM6.5 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0Z" />
-          </svg>
-        </button>
-      </div>
-    </header>
-
-    <!-- Profile Banner Section -->
-    <div class="profile-switcher" id="profile-switcher">
-      <div class="profile-switcher-left">
-        <div class="profile-avatar-wrapper" id="profile-avatar-wrapper">
-          <div class="profile-avatar-fallback">👤</div>
-        </div>
-        <div class="profile-details">
-          <span class="profile-tag">ORGANIZING REPOSITORIES FOR</span>
-          <h2 class="profile-username" id="profile-username">@atanucsejgec</h2>
-          <div class="profile-bio" id="profile-bio"></div>
-        </div>
-      </div>
-      <a href="https://github.com/atanucsejgec" target="_blank" rel="noopener" class="btn-visit-profile" id="btn-visit-profile">
-        <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5H4.56l6.22 6.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L3.5 4.56v2.69a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 2.75 3h1ZM7.5 8.75a.75.75 0 0 1 .75-.75h4A1.75 1.75 0 0 1 14 9.75v3.5A1.75 1.75 0 0 1 12.25 15h-3.5A1.75 1.75 0 0 1 7 13.25v-4A.75.75 0 0 1 7.5 8.75Zm.75.75v3.75c0 .138.112.25.25.25h3.5a.25.25 0 0 0 .25-.25v-3.5a.25.25 0 0 0-.25-.25h-4v.25-.25Z"/></svg>
-        Visit Profile
+  <header class="bar">
+    <div class="bar-inner">
+      <a class="brand" href="#/" title="All folders">
+        <img src="favicon.svg" width="28" height="28" alt="">
+        <span>Repository Organizer</span>
       </a>
+      <button class="search-field" id="open-search" type="button" aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="wide">Search repos or paste a GitHub link</span>
+        <span class="narrow">Search or open a profile</span>
+        <kbd id="search-key">Ctrl K</kbd>
+      </button>
+      <button class="icon-button" id="refresh" type="button" title="Load the list again" aria-label="Load the list again">
+        <svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg>
+      </button>
+      <button class="icon-button" id="open-settings" type="button" title="Settings" aria-label="Settings" aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
+      </button>
     </div>
+  </header>
 
-    <!-- Stats Bar -->
-    <div class="stats-bar" id="stats-bar"></div>
-
-    <!-- Page Container -->
-    <main class="page-container" id="page-container">
-      <!-- Dynamically rendered by JS -->
-    </main>
-
-  </div>
-
-  <!-- Settings Modal -->
-  <div class="modal-overlay" id="settings-modal">
-    <div class="modal">
-      <div class="modal-title">⚙️ Settings</div>
-      <div class="modal-desc">
-        Add a GitHub Personal Access Token to access private repositories and increase API rate limits.
-      </div>
-      <div id="token-status" class="token-status disconnected">
-        ⚪ No token configured
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="token-input">GitHub Personal Access Token</label>
-        <input type="password" class="form-input" id="token-input" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-          autocomplete="off">
-        <div class="form-hint">
-          Generate a token at <a href="https://github.com/settings/tokens" target="_blank" rel="noopener"
-            style="color: var(--accent-blue);">github.com/settings/tokens</a>.
-          Token is stored only in your browser's localStorage.
+  <!-- app.js draws the pages in here -->
+  <main id="main" tabindex="-1">
+    <noscript>
+      <div class="notice">
+        <div>
+          <h1>GitHub Repository Organizer</h1>
+          <p>This page sorts the repositories of a GitHub profile into folders by language. It needs JavaScript to read them from GitHub.</p>
         </div>
       </div>
-      <div class="modal-buttons">
-        <button class="btn btn-danger" id="btn-delete-token">Delete Token</button>
-        <button class="btn btn-secondary" id="btn-close-modal">Cancel</button>
-        <button class="btn btn-primary" id="btn-save-token">Save & Reload</button>
-      </div>
+    </noscript>
+  </main>
+
+  <footer class="foot">
+    <p>Runs in your browser and reads straight from GitHub. There is no server in between.</p>
+    <a href="https://github.com/atanucsejgec/GitHub_Repository_Organizer" target="_blank" rel="noopener">Source code</a>
+  </footer>
+
+  <dialog id="search" aria-label="Search repositories and profiles">
+    <div class="search-box">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search-input" type="text" role="combobox" aria-label="Repository, user name or GitHub link" aria-expanded="true"
+        aria-controls="search-results" aria-autocomplete="list" placeholder="Repository, @user or GitHub link"
+        autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+      <button class="icon-button" type="button" data-close aria-label="Close search">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
     </div>
-  </div>
-
-  <!-- Search & Profile Dialog Modal -->
-  <div class="modal-overlay" id="search-modal">
-    <div class="modal search-modal-dialog">
-      <div class="search-modal-header">
-        <div class="search-modal-input-wrapper">
-          <span class="search-modal-icon">🔍</span>
-          <input type="text" class="search-modal-input" id="dialog-search-input" placeholder="Search repos or paste GitHub profile URL (e.g. https://github.com/cathrynlavery)..." autocomplete="off">
-          <kbd class="search-modal-kbd">ESC</kbd>
-        </div>
-        <div class="profile-suggestions modal-suggestions">
-          <span class="suggestion-label">Quick switch:</span>
-          <button class="profile-chip" data-user="atanucsejgec">@atanucsejgec</button>
-          <button class="profile-chip" data-user="cathrynlavery">@cathrynlavery</button>
-          <button class="profile-chip" data-user="torvalds">@torvalds</button>
-          <button class="profile-chip" data-user="gaearon">@gaearon</button>
-        </div>
-      </div>
-      <div class="search-modal-results" id="search-modal-results">
-        <div class="search-modal-hint">Search repositories or type any GitHub profile username / URL...</div>
-      </div>
+    <p class="search-note" id="search-note" role="status"></p>
+    <div class="search-results" id="search-results" role="listbox" aria-label="Results"></div>
+    <div class="search-profiles" id="search-profiles">
+      <span>Open a profile</span>
     </div>
-  </div>
+  </dialog>
 
-  <!-- Toast -->
-  <div class="toast" id="toast"></div>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-head">
+      <h2 id="settings-title" tabindex="-1" autofocus>Settings</h2>
+      <button class="icon-button" type="button" data-close aria-label="Close settings">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
 
+    <form id="token-form" novalidate>
+      <h3>GitHub token</h3>
+      <p>With a token you also see your private repositories, and GitHub answers 5,000 requests an hour instead of 60.</p>
+      <p class="token-state" id="token-state"></p>
+      <label for="token-input">Personal access token</label>
+      <div class="field-row">
+        <input id="token-input" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"
+          aria-describedby="token-error token-create">
+        <button class="button main" id="token-save" type="submit">Use token</button>
+      </div>
+      <p class="field-error" id="token-error" role="alert"></p>
+      <p class="soft" id="token-create">
+        <a href="https://github.com/settings/personal-access-tokens/new?name=Repository+Organizer&amp;contents=read&amp;expires_in=90"
+          target="_blank" rel="noopener">Create a token on GitHub</a> that can only read, for 90 days. Choose “All repositories” there.
+      </p>
+      <label class="tick"><input id="token-remember" type="checkbox" aria-describedby="token-kept"> Remember it in this browser</label>
+      <p class="soft" id="token-kept">
+        Otherwise only this tab keeps it, also when you reopen the tab. On a shared computer, remove it when you are done. A token is
+        only ever sent to GitHub, but every page at this web address can read a remembered one.
+      </p>
+      <button class="button danger" id="token-remove" type="button">Remove token</button>
+    </form>
+
+    <fieldset id="mode">
+      <legend>Appearance</legend>
+      <label><input type="radio" name="mode" value="dark"> <span>Dark</span></label>
+      <label><input type="radio" name="mode" value="light"> <span>Light</span></label>
+      <label><input type="radio" name="mode" value="system"> <span>Same as the system</span></label>
+    </fieldset>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+  <p class="unseen" id="said" role="status"></p>
+
+  <!-- Octicons 19, Copyright (c) GitHub Inc., MIT License: https://github.com/primer/octicons/blob/main/LICENSE -->
+  <svg hidden aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 16 16"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 16 16"><path d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><path d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.299.071l1.103-.303c.644-.176 1.392.021 1.82.63.27.385.506.792.704 1.218.315.675.111 1.422-.364 1.891l-.814.806c-.049.048-.098.147-.088.294.016.257.016.515 0 .772-.01.147.038.246.088.294l.814.806c.475.469.679 1.216.364 1.891a7.977 7.977 0 0 1-.704 1.217c-.428.61-1.176.807-1.82.63l-1.102-.302c-.067-.019-.177-.011-.3.071a5.909 5.909 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.289-.614-1.458-1.26l-.289-1.106c-.018-.066-.079-.158-.212-.224a5.738 5.738 0 0 1-.668-.386c-.123-.082-.233-.09-.299-.071l-1.103.303c-.644.176-1.392-.021-1.82-.63a8.12 8.12 0 0 1-.704-1.218c-.315-.675-.111-1.422.363-1.891l.815-.806c.05-.048.098-.147.088-.294a6.214 6.214 0 0 1 0-.772c.01-.147-.038-.246-.088-.294l-.815-.806C.635 6.045.431 5.298.746 4.623a7.92 7.92 0 0 1 .704-1.217c.428-.61 1.176-.807 1.82-.63l1.102.302c.067.019.177.011.3-.071.214-.143.437-.272.668-.386.133-.066.194-.158.211-.224l.29-1.106C6.009.645 6.556.095 7.299.03 7.53.01 7.764 0 8 0Zm-.571 1.525c-.036.003-.108.036-.137.146l-.289 1.105c-.147.561-.549.967-.998 1.189-.173.086-.34.183-.5.29-.417.278-.97.423-1.529.27l-1.103-.303c-.109-.03-.175.016-.195.045-.22.312-.412.644-.573.99-.014.031-.021.11.059.19l.815.806c.411.406.562.957.53 1.456a4.709 4.709 0 0 0 0 .582c.032.499-.119 1.05-.53 1.456l-.815.806c-.081.08-.073.159-.059.19.162.346.353.677.573.989.02.03.085.076.195.046l1.102-.303c.56-.153 1.113-.008 1.53.27.161.107.328.204.501.29.447.222.85.629.997 1.189l.289 1.105c.029.109.101.143.137.146a6.6 6.6 0 0 0 1.142 0c.036-.003.108-.036.137-.146l.289-1.105c.147-.561.549-.967.998-1.189.173-.086.34-.183.5-.29.417-.278.97-.423 1.529-.27l1.103.303c.109.029.175-.016.195-.045.22-.313.411-.644.573-.99.014-.031.021-.11-.059-.19l-.815-.806c-.411-.406-.562-.957-.53-1.456a4.709 4.709 0 0 0 0-.582c-.032-.499.119-1.05.53-1.456l.815-.806c.081-.08.073-.159.059-.19a6.464 6.464 0 0 0-.573-.989c-.02-.03-.085-.076-.195-.046l-1.102.303c-.56.153-1.113.008-1.53-.27a4.44 4.44 0 0 0-.501-.29c-.447-.222-.85-.629-.997-1.189l-.289-1.105c-.029-.11-.101-.143-.137-.146a6.6 6.6 0 0 0-1.142 0ZM11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9.5 8a1.5 1.5 0 1 0-3.001.001A1.5 1.5 0 0 0 9.5 8Z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Zm0 2.445L6.615 5.5a.75.75 0 0 1-.564.41l-3.097.45 2.24 2.184a.75.75 0 0 1 .216.664l-.528 3.084 2.769-1.456a.75.75 0 0 1 .698 0l2.77 1.456-.53-3.084a.75.75 0 0 1 .216-.664l2.24-2.183-3.096-.45a.75.75 0 0 1-.564-.41L8 2.694Z"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 16 16"><path d="M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0ZM5 3.25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm6.75.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-3 8.75a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25ZM10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 16 16"><path d="M0 2.75C0 1.784.784 1 1.75 1h12.5c.966 0 1.75.784 1.75 1.75v1.5A1.75 1.75 0 0 1 14.25 6H1.75A1.75 1.75 0 0 1 0 4.25ZM1.75 7a.75.75 0 0 1 .75.75v5.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-5.5a.75.75 0 0 1 1.5 0v5.5A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25v-5.5A.75.75 0 0 1 1.75 7Zm0-4.5a.25.25 0 0 0-.25.25v1.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25v-1.5a.25.25 0 0 0-.25-.25ZM6.25 8h3.5a.75.75 0 0 1 0 1.5h-3.5a.75.75 0 0 1 0-1.5Z"/></symbol>
+    <symbol id="i-template" viewBox="0 0 16 16"><path d="M13.25 8a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-.75a.75.75 0 0 1 0-1.5h.75v-.25a.75.75 0 0 1 .75-.75ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.249.249 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2ZM2.75 8a.75.75 0 0 1 .75.75v.268c.083-.012.166-.018.25-.018h.5a.75.75 0 0 1 0 1.5h-.5a.25.25 0 0 0-.25.25v.75c0 .28.114.532.3.714a.75.75 0 1 1-1.05 1.072A2.495 2.495 0 0 1 2 11.5V8.75A.75.75 0 0 1 2.75 8ZM11 .75a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0V1.5h-.75A.75.75 0 0 1 11 .75Zm-5 0A.75.75 0 0 1 6.75 0h2.5a.75.75 0 0 1 0 1.5h-2.5A.75.75 0 0 1 6 .75Zm0 9A.75.75 0 0 1 6.75 9h2.5a.75.75 0 0 1 0 1.5h-2.5A.75.75 0 0 1 6 9.75ZM4.992.662a.75.75 0 0 1-.636.848c-.436.063-.783.41-.846.846a.751.751 0 0 1-1.485-.212A2.501 2.501 0 0 1 4.144.025a.75.75 0 0 1 .848.637ZM2.75 4a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 2.75 4Zm10.5 0a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5a.75.75 0 0 1 .75-.75Z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"/></symbol>
+    <symbol id="i-submodule" viewBox="0 0 16 16"><path d="M0 2.75C0 1.784.784 1 1.75 1H5c.55 0 1.07.26 1.4.7l.9 1.2a.25.25 0 0 0 .2.1h6.75c.966 0 1.75.784 1.75 1.75v8.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25Zm9.42 9.36 2.883-2.677a.25.25 0 0 0 0-.366L9.42 6.39a.249.249 0 0 0-.42.183V8.5H4.75a.75.75 0 0 0 0 1.5H9v1.927c0 .218.26.331.42.183Z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 16 16"><path d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14Z"/><path d="M7.25 7.689V2a.75.75 0 0 1 1.5 0v5.689l1.97-1.969a.749.749 0 1 1 1.06 1.06l-3.25 3.25a.749.749 0 0 1-1.06 0L4.22 6.78a.749.749 0 1 1 1.06-1.06l1.97 1.969Z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/></symbol>
+    <symbol id="i-github" viewBox="0 0 16 16"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/></symbol>
+    <symbol id="i-person" viewBox="0 0 16 16"><path d="M10.561 8.073a6.005 6.005 0 0 1 3.432 5.142.75.75 0 1 1-1.498.07 4.5 4.5 0 0 0-8.99 0 .75.75 0 0 1-1.498-.07 6.004 6.004 0 0 1 3.431-5.142 3.999 3.999 0 1 1 5.123 0ZM10.5 5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z"/></symbol>
+    <symbol id="i-org" viewBox="0 0 16 16"><path d="M1.75 16A1.75 1.75 0 0 1 0 14.25V1.75C0 .784.784 0 1.75 0h8.5C11.216 0 12 .784 12 1.75v12.5c0 .085-.006.168-.018.25h2.268a.25.25 0 0 0 .25-.25V8.285a.25.25 0 0 0-.111-.208l-1.055-.703a.749.749 0 1 1 .832-1.248l1.055.703c.487.325.779.871.779 1.456v5.965A1.75 1.75 0 0 1 14.25 16h-3.5a.766.766 0 0 1-.197-.026c-.099.017-.2.026-.303.026h-3a.75.75 0 0 1-.75-.75V14h-1v1.25a.75.75 0 0 1-.75.75Zm-.25-1.75c0 .138.112.25.25.25H4v-1.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75v1.25h2.25a.25.25 0 0 0 .25-.25V1.75a.25.25 0 0 0-.25-.25h-8.5a.25.25 0 0 0-.25.25ZM3.75 6h.5a.75.75 0 0 1 0 1.5h-.5a.75.75 0 0 1 0-1.5ZM3 3.75A.75.75 0 0 1 3.75 3h.5a.75.75 0 0 1 0 1.5h-.5A.75.75 0 0 1 3 3.75Zm4 3A.75.75 0 0 1 7.75 6h.5a.75.75 0 0 1 0 1.5h-.5A.75.75 0 0 1 7 6.75ZM7.75 3h.5a.75.75 0 0 1 0 1.5h-.5a.75.75 0 0 1 0-1.5ZM3 9.75A.75.75 0 0 1 3.75 9h.5a.75.75 0 0 1 0 1.5h-.5A.75.75 0 0 1 3 9.75ZM7.75 9h.5a.75.75 0 0 1 0 1.5h-.5a.75.75 0 0 1 0-1.5Z"/></symbol>
+  </svg>
+
+  <script src="core.js"></script>
   <script src="app.js"></script>
 </body>
 
